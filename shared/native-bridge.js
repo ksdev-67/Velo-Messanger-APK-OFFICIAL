@@ -88,6 +88,23 @@
   })();
 
   /* ---------------------------------------------------------------------------
+     0) WARM START  (this phone has been signed in before)
+        -> app.js skips the splash / "Loading your chats"; velo-native.css paints a plain screen
+           in the app colour instead.  Cleared on log-out (app.js), set after the first load.
+     ------------------------------------------------------------------------- */
+  (function warmStart() {
+    try {
+      if (localStorage.getItem('velo:warm') !== '1') return;
+      window.VELO_WARM = true;
+      var root = document.documentElement;
+      root.classList.add('velo-warm');
+      var th = localStorage.getItem('velo:theme') || 'system';
+      var light = th === 'light' || (th === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
+      if (light) root.classList.add('velo-light');
+    } catch (e) { /* ignore */ }
+  })();
+
+  /* ---------------------------------------------------------------------------
      1) GOOGLE SIGN-IN  (native pop-up)
         Returns { idToken, accessToken }.  app.js turns that into a Firebase
         credential with signInWithCredential / reauthenticateWithCredential.
@@ -115,7 +132,14 @@
     }
     var req = { skipNativeAuth: true };
     if (opts.scopes && opts.scopes.length) req.scopes = opts.scopes.slice();
-    return FA.signInWithGoogle(req).then(function (res) {
+    // 1st choice: the classic Google account chooser (pick the account -> done).  The newer Credential Manager
+    // "Sign in with Google" sheet adds a second "You're signing back in to ..." confirmation page, so it is only the fallback.
+    var legacyReq = {}; for (var k in req) legacyReq[k] = req[k]; legacyReq.useCredentialManager = false;
+    return FA.signInWithGoogle(legacyReq).catch(function (err) {
+      var code = mapGoogleError(err).code;
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/network-request-failed') throw err;
+      return FA.signInWithGoogle(req);
+    }).then(function (res) {
       var c = (res && res.credential) || {};
       if (!c.idToken) throw makeError('auth/internal-error', 'Google did not return an ID token. Check that Google sign-in is enabled in Firebase Authentication and that google-services.json is the one for this app.');
       return { idToken: c.idToken, accessToken: c.accessToken || null };

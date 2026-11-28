@@ -4,4 +4,6 @@
     <color name="colorPrimaryDark">#050914</color>
     <color name="colorAccent">#2F7BFF</color>
     <color name="velo_bg">#050914</color>
+    <!-- plain launch screen: light in light mode, dark in dark mode -->
+    <color name="velo_splash_bg">#F3F5FB</color>
 </resources>

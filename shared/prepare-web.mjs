@@ -78,6 +78,13 @@ function replaceAllChecked(text, re, to, label, { min = 1, max = Infinity } = {}
   return text.replace(re, to);
 }
 
+function replaceLiteral(text, from, to, label) {
+  const n = text.split(from).length - 1;
+  if (n !== 1) { fail(`${label} — expected exactly 1 match, found ${n}`); return text; }
+  done.push(`${label} (1)`);
+  return text.replace(from, () => to);
+}
+
 const nativeCssSrc = path.join(here, 'velo-native.css');
 if (!fs.existsSync(nativeCssSrc)) { console.error('Missing: ' + nativeCssSrc); process.exit(2); }
 fs.copyFileSync(nativeCssSrc, path.join(wwwDir, 'velo-native.css'));
@@ -157,6 +164,41 @@ if (!js.includes('veloNativeCredential')) {
 js = replaceAllChecked(js, /av\.src = g\.photoURL;/g,
   "av.referrerPolicy = 'no-referrer'; av.onerror = () => { av.style.display = 'none'; }; av.src = g.photoURL;",
   'app.js: Google avatar falls back quietly', { min: 0, max: 2 });
+
+// ---- WhatsApp-style start: chats come from the phone's own copy, so they show instantly (even offline) ----
+js = replaceLiteral(js, 'getFirestore, doc, setDoc,',
+  'getFirestore, initializeFirestore, persistentLocalCache, persistentSingleTabManager, getDocFromCache, doc, setDoc,',
+  'app.js: import Firestore local-cache helpers');
+js = replaceLiteral(js, 'const db = getFirestore(fbApp);',
+  "const db = (() => { try { return initializeFirestore(fbApp, { localCache: persistentLocalCache({ tabManager: persistentSingleTabManager() }) }); } catch (e) { console.warn('Firestore local cache unavailable', e); return getFirestore(fbApp); } })();",
+  'app.js: Firestore keeps a local copy of your data');
+js = replaceLiteral(js,
+  "try { snap = await getDoc(doc(db, 'veloUsers', user.uid)); } catch (e) { console.error(e); failed = true; }",
+  "try {\n" +
+  "    try { snap = await getDocFromCache(doc(db, 'veloUsers', user.uid)); } catch (e) { snap = null; }\n" +
+  "    if (snap && snap.exists()) {\n" +
+  "      getDoc(doc(db, 'veloUsers', user.uid)).then((s) => { if (s && s.exists() && state.me && state.me.uid === user.uid) Object.assign(state.me, s.data()); }).catch(() => {});\n" +
+  "    } else { snap = await getDoc(doc(db, 'veloUsers', user.uid)); }\n" +
+  "  } catch (e) { console.error(e); failed = true; }",
+  'app.js: open the saved profile instantly (works offline)');
+js = replaceLiteral(js, 'const splashGuard = setTimeout(() => hideSplash(), 14000);',
+  'const splashGuard = setTimeout(() => hideSplash(), window.VELO_WARM ? 2500 : 14000);',
+  'app.js: splash guard (warm start)');
+js = replaceLiteral(js, 'const wait = Math.max(0, 1200 - (Date.now() - splashStartedAt));',
+  'const wait = window.VELO_WARM ? 0 : Math.max(0, 1200 - (Date.now() - splashStartedAt));',
+  'app.js: no minimum splash time (warm start)');
+js = replaceLiteral(js, 'enterApp({ onFirstLoad: hideSplash });',
+  "enterApp({ onFirstLoad: () => { try { localStorage.setItem('velo:warm', '1'); } catch (e) {} hideSplash(); } });",
+  'app.js: remember that this phone is signed in');
+js = replaceLiteral(js, 'function pushLogout() {',
+  "function pushLogout() {\n  try { localStorage.removeItem('velo:warm'); } catch (e) { /* ignore */ }",
+  'app.js: forget it on log-out');
+
+// ---- calls: ring the other person with a push notification (needs api/call-notify.js on the Velo server) ----
+js = replaceLiteral(js, 'callSt.id = ref.id;',
+  "callSt.id = ref.id;\n  apiCall('/api/call-notify', { callId: ref.id }).catch(() => {});",
+  'app.js: push notification for an outgoing call');
+
 fs.writeFileSync(appPath, js);
 
 // ---------------------------------------------------------------- report

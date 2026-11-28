@@ -451,6 +451,36 @@
   if (document.readyState === 'complete') maybeAskPermissions();
   else window.addEventListener('load', maybeAskPermissions);
 
+  // The page is a fixed phone frame.  When a text field gets focus the browser scrolls the nearest
+  // scrollable box to reveal it - including the frame itself, which cut the header off and left blank
+  // patches.  Keep the frame still (the screen inside it still scrolls), and repaint after the keyboard moves.
+  (function keepFrameStill() {
+    var root = document.documentElement;
+    root.classList.add('velo-native');
+    function reset(e) { if (e && (e.scrollTop || e.scrollLeft)) { e.scrollTop = 0; e.scrollLeft = 0; } }
+    function still() {
+      try {
+        reset(document.scrollingElement); reset(root); reset(document.body);
+        ['.viewport', '.app-shell', '.screens'].forEach(function (s) { reset(document.querySelector(s)); });
+      } catch (e) { /* ignore */ }
+    }
+    document.addEventListener('scroll', function (ev) {
+      var t = ev.target;
+      if (t === document || t === root || t === document.body ||
+          (t && t.classList && (t.classList.contains('viewport') || t.classList.contains('app-shell') || t.classList.contains('screens')))) still();
+    }, true);
+    var timer = null;
+    function settle(ms) {
+      clearTimeout(timer);
+      still(); forceRepaint();
+      timer = setTimeout(function () { still(); forceRepaint(); }, ms || 350);
+    }
+    // visualViewport resizes when the keyboard opens/closes (its own event target, so forceRepaint's window 'resize' can't loop back here)
+    try { if (window.visualViewport) window.visualViewport.addEventListener('resize', function () { settle(350); }); } catch (e) { /* ignore */ }
+    document.addEventListener('focusin', function () { setTimeout(function () { settle(450); }, 250); });
+    document.addEventListener('focusout', function () { setTimeout(function () { settle(350); }, 150); });
+  })();
+
   // repaint nudges: when the page comes back to the front, and once after start-up
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { forceRepaint(); setTimeout(forceRepaint, 400); } });
   window.addEventListener('focus', function () { forceRepaint(); });

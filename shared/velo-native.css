@@ -1,0 +1,46 @@
+/* =============================================================================
+   VELO ANDROID APP - phone-only layout.   (shared/velo-native.css, copied into www/ by prepare-web.mjs)
+
+   The website draws a desktop frame (a phone-sized card in the middle of a wide page) and sizes
+   the page with a JavaScript-measured --vh unit.  Inside the app there is ONLY the phone screen,
+   so the page is pinned to the WebView edges and nothing is measured.
+
+   It also switches off the effects that made some phones leave blank patches, a half-painted
+   pop-up, or a grey blurred sheet on top of the app: backdrop-filter / blur(), big floating
+   background shapes, full-screen slide animations, and hidden-but-still-composited pop-ups.
+   ========================================================================== */
+
+/* 1. The page is exactly the phone screen ----------------------------------------------------- */
+html { width: 100% !important; height: 100% !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important;
+       overflow: hidden !important; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+body { position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;
+       width: auto !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important;
+       overflow: hidden !important; overscroll-behavior: none; }
+.viewport { position: absolute !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;
+            display: block !important; width: auto !important; height: auto !important; margin: 0 !important; padding: 0 !important; }
+.app-shell { position: absolute !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;
+             display: flex !important; flex-direction: column !important;
+             width: auto !important; height: auto !important; max-width: none !important; max-height: none !important;
+             margin: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; overflow: hidden !important; }
+.screens { flex: 1 1 auto !important; min-height: 0 !important; position: relative !important; }
+.screen { top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; scroll-padding-bottom: 24px; }
+
+/* 2. No blur effects, no floating background shapes -------------------------------------------- */
+*, *::before, *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+.bg-decor, .dot-field, .fp-bg { display: none !important; }
+.fp-bg i { filter: none !important; animation: none !important; }
+.chat-wall[data-wall="aurora"] i { filter: none !important; animation: none !important; border-radius: 0 !important; }
+.chat-wall[data-wall="aurora"] i:nth-child(1) { background: radial-gradient(closest-side, rgba(47,107,255,.85), rgba(47,107,255,0)) !important; }
+.chat-wall[data-wall="aurora"] i:nth-child(2) { background: radial-gradient(closest-side, rgba(0,182,255,.8), rgba(0,182,255,0)) !important; }
+.chat-wall[data-wall="aurora"] i:nth-child(3) { background: radial-gradient(closest-side, rgba(122,77,255,.8), rgba(122,77,255,0)) !important; }
+
+/* 3. Pop-ups and sheets exist only while they are open ------------------------------------------ */
+.modal-wrap:not(.show), .overlay:not(.show) { display: none !important; }
+.modal-wrap.show .modal-card { animation: none !important; opacity: 1 !important; transform: none !important; }
+
+/* 4. No full-screen slide / fade animations (a stuck animation leaves a screen invisible) --------- */
+.screen, .screen.active, .screen.nav-forward, .screen.nav-back { animation: none !important; }
+
+/* 5. The native Google account sheet does the choosing; the website's own "Continue with Google"
+      waiting card would only sit underneath it, so it never shows inside the app. ------------------ */
+#googleWaitModal { display: none !important; }

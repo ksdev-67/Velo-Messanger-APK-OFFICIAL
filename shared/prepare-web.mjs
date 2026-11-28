@@ -9,7 +9,7 @@
 
    What it does
      1. copies <app>/web  ->  <app>/www         (your website files stay untouched)
-     2. copies shared/native-bridge.js into www
+     2. copies shared/native-bridge.js and shared/velo-native.css into www
      3. index.html : adds the native bridge, removes the OneSignal *web* SDK
                      (the Android app uses the native OneSignal plugin instead),
                      drops viewport-fit=cover so the status bar never covers the header
@@ -78,8 +78,9 @@ function replaceAllChecked(text, re, to, label, { min = 1, max = Infinity } = {}
   return text.replace(re, to);
 }
 
-const NATIVE_CSS = "/* VELO ANDROID APP - phone-only layout (written by shared/prepare-web.mjs).\n   The website has a desktop frame (phone-sized card in the middle of a wide page) and sizes the page with a JS-measured\n   --vh unit.  Inside the app there is only the phone screen, so the page simply fills the WebView. */\nhtml, body { width: 100% !important; height: 100% !important; min-height: 0 !important; margin: 0 !important; overflow: hidden !important; }\n.viewport { display: block !important; width: 100% !important; height: 100% !important; padding: 0 !important; }\n.app-shell { display: flex !important; flex-direction: column !important; width: 100% !important; max-width: none !important;\n             height: 100% !important; max-height: none !important; margin: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }\n.screens { flex: 1 1 auto !important; min-height: 0 !important; position: relative !important; }\n.screen { inset: 0 !important; }\n.bg-decor::before, .bg-decor::after { filter: none !important; }   /* big blurred layers can stop a phone GPU from painting */\n";
-fs.writeFileSync(path.join(wwwDir, 'velo-native.css'), NATIVE_CSS);
+const nativeCssSrc = path.join(here, 'velo-native.css');
+if (!fs.existsSync(nativeCssSrc)) { console.error('Missing: ' + nativeCssSrc); process.exit(2); }
+fs.copyFileSync(nativeCssSrc, path.join(wwwDir, 'velo-native.css'));
 
 // ---------------------------------------------------------------- index.html
 const indexPath = path.join(wwwDir, 'index.html');
@@ -152,6 +153,10 @@ if (!js.includes('veloNativeCredential')) {
   // API_BASE must exist for the link-preview call
   must(js, /const API_BASE\s*=\s*'https?:\/\/[^']+'/, 'app.js: const API_BASE = \'https://…\'');
 }
+// the Google profile picture in the "Continuing As" card: never show a broken-image icon
+js = replaceAllChecked(js, /av\.src = g\.photoURL;/g,
+  "av.referrerPolicy = 'no-referrer'; av.onerror = () => { av.style.display = 'none'; }; av.src = g.photoURL;",
+  'app.js: Google avatar falls back quietly', { min: 0, max: 2 });
 fs.writeFileSync(appPath, js);
 
 // ---------------------------------------------------------------- report

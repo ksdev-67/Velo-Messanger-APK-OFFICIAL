@@ -1,0 +1,96 @@
+apply plugin: 'com.android.application'
+
+// ---- Velo: signing --------------------------------------------------------------------------------
+// Every build is signed with the SAME key, so the SHA-1 never changes and Google sign-in keeps working.
+//  1) GitHub secrets (production key) -> the workflow exports VELO_KEYSTORE_PATH / _PASSWORD / VELO_KEY_ALIAS / VELO_KEY_PASSWORD
+//  2) otherwise the key committed in ../keystore/ (signing.properties)
+def veloSigning = {
+    def env = System.getenv()
+    if (env['VELO_KEYSTORE_PATH']) {
+        return [file: new File(env['VELO_KEYSTORE_PATH']), storePassword: env['VELO_KEYSTORE_PASSWORD'],
+                keyAlias: env['VELO_KEY_ALIAS'], keyPassword: env['VELO_KEY_PASSWORD']]
+    }
+    def pf = new File(rootProject.projectDir, '../keystore/signing.properties')
+    if (pf.exists()) {
+        def p = new Properties()
+        pf.withInputStream { p.load(it) }
+        return [file: new File(pf.parentFile, p['storeFile']), storePassword: p['storePassword'],
+                keyAlias: p['keyAlias'], keyPassword: p['keyPassword']]
+    }
+    return null
+}()
+
+// CI passes -PveloVersionCode=<run number> -PveloVersionName=1.0.<run number>
+def veloVersionCodeValue = Integer.parseInt((project.findProperty('veloVersionCode') ?: '1').toString())
+def veloVersionNameValue = (project.findProperty('veloVersionName') ?: '1.0.0').toString()
+
+android {
+    namespace = "ks.dev.velomsg.app"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "ks.dev.velomsg.app"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode veloVersionCodeValue
+        versionName veloVersionNameValue
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    signingConfigs {
+        if (veloSigning) {
+            velo {
+                storeFile veloSigning.file
+                storePassword veloSigning.storePassword
+                keyAlias veloSigning.keyAlias
+                keyPassword veloSigning.keyPassword
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            if (veloSigning) signingConfig signingConfigs.velo
+        }
+        release {
+            minifyEnabled false      // keep Firebase / OneSignal / Capacitor classes untouched
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            if (veloSigning) signingConfig signingConfigs.velo
+        }
+    }
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

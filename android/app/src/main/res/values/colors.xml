@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="colorPrimary">#050914</color>
+    <color name="colorPrimaryDark">#050914</color>
+    <color name="colorAccent">#2F7BFF</color>
+    <color name="velo_bg">#050914</color>
+</resources>

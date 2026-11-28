@@ -1,0 +1,27 @@
+{
+  "name": "velo-messenger-apk",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Velo Messenger \u2014 Android app (ks.dev.velomsg.app)",
+  "scripts": {
+    "prepare:web": "node shared/prepare-web.mjs --app .",
+    "sync": "node shared/prepare-web.mjs --app . && cap sync android",
+    "build:debug": "npm run sync && cd android && ./gradlew assembleDebug",
+    "build:release": "npm run sync && cd android && ./gradlew assembleRelease"
+  },
+  "dependencies": {
+    "@capacitor-firebase/authentication": "^8.6.0",
+    "@capacitor/android": "^8.6.2",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.6.2",
+    "@capacitor/filesystem": "^8.1.5",
+    "@capacitor/keyboard": "^8.0.6",
+    "@capacitor/local-notifications": "^8.3.1",
+    "@capacitor/share": "^8.0.3",
+    "@capacitor/splash-screen": "^8.0.2",
+    "onesignal-cordova-plugin": "^5.6.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.2"
+  }
+}

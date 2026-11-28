@@ -1,0 +1,167 @@
+#!/usr/bin/env node
+/* =============================================================================
+   prepare-web.mjs  —  turns an app's website folder (<app>/web) into the folder the
+   Android app loads (<app>/www).
+
+   Usage (from the repo root or from inside an app folder):
+       node shared/prepare-web.mjs --app velo-msg
+       node ../shared/prepare-web.mjs --app velo-msg
+
+   What it does
+     1. copies <app>/web  ->  <app>/www         (your website files stay untouched)
+     2. copies shared/native-bridge.js into www
+     3. index.html : adds the native bridge, removes the OneSignal *web* SDK
+                     (the Android app uses the native OneSignal plugin instead),
+                     drops viewport-fit=cover so the status bar never covers the header
+     4. app.js     : swaps Google's pop-up sign-in for the native Google account pop-up
+                     (Google blocks OAuth pop-ups inside a WebView), and points the
+                     link-preview call at the API server.  Everything else is unchanged.
+
+   Every patch is checked: if you edit app.js so much that a patch no longer
+   matches, the build STOPS with a clear message instead of making a broken app.
+   ========================================================================== */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(here, '..');
+
+function arg(name) {
+  const i = process.argv.indexOf('--' + name);
+  return i > -1 ? process.argv[i + 1] : undefined;
+}
+
+const appName = arg('app');
+let appDir;
+if (appName) appDir = path.resolve(repoRoot, appName);
+else if (fs.existsSync(path.join(process.cwd(), 'capacitor.config.json'))) appDir = process.cwd();
+else { console.error('Usage: node shared/prepare-web.mjs --app <velo-msg|velo-bs>'); process.exit(2); }
+
+const webDir = path.join(appDir, 'web');
+const wwwDir = path.join(appDir, 'www');
+const bridgeSrc = path.join(here, 'native-bridge.js');
+
+for (const p of [webDir, bridgeSrc]) {
+  if (!fs.existsSync(p)) { console.error('Missing: ' + p); process.exit(2); }
+}
+
+const problems = [];
+const done = [];
+const fail = (msg) => problems.push(msg);
+
+// ---------------------------------------------------------------- copy files
+fs.rmSync(wwwDir, { recursive: true, force: true });
+fs.mkdirSync(wwwDir, { recursive: true });
+const SKIP = new Set(['api', 'node_modules', '.git', '.DS_Store', 'README.txt', 'README.md']);
+function copyDir(from, to) {
+  for (const ent of fs.readdirSync(from, { withFileTypes: true })) {
+    if (SKIP.has(ent.name) || ent.name.endsWith('.map')) continue;
+    const a = path.join(from, ent.name), b = path.join(to, ent.name);
+    if (ent.isDirectory()) { fs.mkdirSync(b, { recursive: true }); copyDir(a, b); }
+    else fs.copyFileSync(a, b);
+  }
+}
+copyDir(webDir, wwwDir);
+fs.copyFileSync(bridgeSrc, path.join(wwwDir, 'native-bridge.js'));
+
+// ---------------------------------------------------------------- helpers
+function must(text, re, label) {
+  if (!re.test(text)) { fail(label + ' — pattern not found: ' + re); return false; }
+  return true;
+}
+function replaceAllChecked(text, re, to, label, { min = 1, max = Infinity } = {}) {
+  const found = text.match(re);
+  const n = found ? found.length : 0;
+  if (n < min || n > max) { fail(`${label} — expected ${min}${max === Infinity ? '+' : '..' + max} match(es), found ${n}`); return text; }
+  done.push(`${label} (${n})`);
+  return text.replace(re, to);
+}
+
+const NATIVE_CSS = "/* VELO ANDROID APP - phone-only layout (written by shared/prepare-web.mjs).\n   The website has a desktop frame (phone-sized card in the middle of a wide page) and sizes the page with a JS-measured\n   --vh unit.  Inside the app there is only the phone screen, so the page simply fills the WebView. */\nhtml, body { width: 100% !important; height: 100% !important; min-height: 0 !important; margin: 0 !important; overflow: hidden !important; }\n.viewport { display: block !important; width: 100% !important; height: 100% !important; padding: 0 !important; }\n.app-shell { display: flex !important; flex-direction: column !important; width: 100% !important; max-width: none !important;\n             height: 100% !important; max-height: none !important; margin: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }\n.screens { flex: 1 1 auto !important; min-height: 0 !important; position: relative !important; }\n.screen { inset: 0 !important; }\n.bg-decor::before, .bg-decor::after { filter: none !important; }   /* big blurred layers can stop a phone GPU from painting */\n";
+fs.writeFileSync(path.join(wwwDir, 'velo-native.css'), NATIVE_CSS);
+
+// ---------------------------------------------------------------- index.html
+const indexPath = path.join(wwwDir, 'index.html');
+let html = fs.readFileSync(indexPath, 'utf8');
+
+if (!html.includes('native-bridge.js')) {
+  html = replaceAllChecked(html, /<head>/i, '<head>\n<script src="native-bridge.js"></script>', 'index.html: add native-bridge.js', { min: 1, max: 1 });
+}
+// the OneSignal WEB sdk cannot run in a WebView; the native plugin takes over (see native-bridge.js)
+html = replaceAllChecked(html, /<script[^>]*OneSignalSDK\.page\.js[^>]*><\/script>[ \t]*\r?\n?/gi, '', 'index.html: remove OneSignal web SDK', { min: 0, max: 2 });
+// phone-only layout: fill the WebView, no desktop frame, no --vh measuring (see velo-native.css above)
+html = replaceAllChecked(html, /(<link[^>]*href="style\.css"[^>]*>)/gi, '$1\n<link rel="stylesheet" href="velo-native.css">', 'index.html: add velo-native.css', { min: 1, max: 1 });
+// with viewport-fit=cover the page would draw under the status bar; Capacitor then pads it correctly without it
+html = replaceAllChecked(html, /,\s*viewport-fit=cover/gi, '', 'index.html: drop viewport-fit=cover', { min: 0, max: 2 });
+must(html, /<script[^>]*type="module"[^>]*src="app\.js/i, 'index.html: app.js module script');
+fs.writeFileSync(indexPath, html);
+
+// ---------------------------------------------------------------- app.js
+const appPath = path.join(wwwDir, 'app.js');
+let js = fs.readFileSync(appPath, 'utf8');
+
+const HELPER = `
+/* ===================== VELO ANDROID APP — added by shared/prepare-web.mjs =====================
+   Google blocks its sign-in pop-up inside an Android WebView. Inside the app, window.VeloNative
+   (native-bridge.js) shows the NATIVE Google account pop-up instead, and the result is handed to
+   Firebase as a credential. On the website window.VeloNative does not exist, so nothing changes. */
+const veloIsNative = () => !!(window.VeloNative && window.VeloNative.googleSignIn);
+const veloApiUrl = (p) => (veloIsNative() ? API_BASE + p : p);
+async function veloNativeCredential(provider, loginHint) {
+  const scopes = (provider && typeof provider.getScopes === 'function') ? provider.getScopes() : [];
+  const r = await window.VeloNative.googleSignIn({ scopes, loginHint });
+  return { cred: GoogleAuthProvider.credential(r.idToken, r.accessToken || undefined), accessToken: r.accessToken || null };
+}
+async function veloSignIn(authInst, provider) {
+  if (!veloIsNative()) return signInWithPopup(authInst, provider);
+  const n = await veloNativeCredential(provider);
+  const result = await signInWithCredential(authInst, n.cred);
+  try { result.__veloAccessToken = n.accessToken; } catch (e) { /* ignore */ }
+  return result;
+}
+async function veloReauth(user, provider) {
+  if (!veloIsNative()) return reauthenticateWithPopup(user, provider);
+  const n = await veloNativeCredential(provider, user && user.email);
+  const result = await reauthenticateWithCredential(user, n.cred);
+  try { result.__veloAccessToken = n.accessToken; } catch (e) { /* ignore */ }
+  return result;
+}
+const veloCredFromResult = (result) => (result && result.__veloAccessToken) ? { accessToken: result.__veloAccessToken } : GoogleAuthProvider.credentialFromResult(result);
+/* ===================== end of Android additions ===================== */
+`;
+
+if (!js.includes('veloNativeCredential')) {
+  // 1) call sites first (so the import line and helper below keep the original names)
+  js = replaceAllChecked(js, /\bsignInWithPopup\(auth,/g, 'veloSignIn(auth,', 'app.js: signInWithPopup -> native', { min: 1, max: 3 });
+  js = replaceAllChecked(js, /\breauthenticateWithPopup\(auth\.currentUser,/g, 'veloReauth(auth.currentUser,', 'app.js: reauthenticateWithPopup -> native', { min: 1, max: 4 });
+  js = replaceAllChecked(js, /\bGoogleAuthProvider\.credentialFromResult\(/g, 'veloCredFromResult(', 'app.js: credentialFromResult', { min: 1, max: 4 });
+  js = replaceAllChecked(js, /fetch\('\/api\/link-preview'/g, "fetch(veloApiUrl('/api/link-preview')", 'app.js: link-preview URL', { min: 0, max: 2 });
+
+  // 2) the firebase-auth import needs the two credential functions
+  if (must(js, /import\s*\{[^}]*\breauthenticateWithPopup\b[^}]*\}\s*from\s*"https:\/\/www\.gstatic\.com\/firebasejs\/[^"]+\/firebase-auth\.js"/, 'app.js: firebase-auth import')) {
+    js = js.replace(/(import\s*\{[^}]*?)(\breauthenticateWithPopup\b)([^}]*\}\s*from\s*"https:\/\/www\.gstatic\.com\/firebasejs\/[^"]+\/firebase-auth\.js")/,
+      '$1$2, signInWithCredential, reauthenticateWithCredential$3');
+    done.push('app.js: import signInWithCredential + reauthenticateWithCredential');
+  }
+  // 3) the helper block goes right after `const auth = getAuth(...)`
+  if (must(js, /const auth = getAuth\([A-Za-z0-9_]+\);/, 'app.js: const auth = getAuth(...)')) {
+    js = js.replace(/(const auth = getAuth\([A-Za-z0-9_]+\);)/, '$1\n' + HELPER);
+    done.push('app.js: native Google sign-in helper block');
+  }
+  // API_BASE must exist for the link-preview call
+  must(js, /const API_BASE\s*=\s*'https?:\/\/[^']+'/, 'app.js: const API_BASE = \'https://…\'');
+}
+fs.writeFileSync(appPath, js);
+
+// ---------------------------------------------------------------- report
+const rel = (p) => path.relative(repoRoot, p);
+if (problems.length) {
+  console.error('\n✖ prepare-web FAILED for ' + rel(appDir));
+  problems.forEach((p) => console.error('  - ' + p));
+  console.error('\nThe website files in ' + rel(webDir) + ' changed more than shared/prepare-web.mjs expects.');
+  console.error('Fix the patterns at the top of that script (or restore the original lines) and run again.');
+  process.exit(1);
+}
+console.log('✔ prepared ' + rel(wwwDir) + '  (from ' + rel(webDir) + ')');
+done.forEach((d) => console.log('   · ' + d));

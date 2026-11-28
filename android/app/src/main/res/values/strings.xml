@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Velo</string>
+    <string name="title_activity_main">Velo</string>
+    <string name="package_name">ks.dev.velomsg.app</string>
+    <string name="custom_url_scheme">ks.dev.velomsg.app</string>
+</resources>

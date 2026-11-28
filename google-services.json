@@ -1,0 +1,179 @@
+{
+  "project_info": {
+    "project_number": "34014837965",
+    "project_id": "ksstudai-ksdev",
+    "storage_bucket": "ksstudai-ksdev.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:34014837965:android:94ff5505a21bab7fea7d84",
+        "android_client_info": {
+          "package_name": "dev.snapgenai.ks.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "34014837965-fo9dsv3ftf6a8ct3n3robhpdtl1cobd6.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "dev.snapgenai.ks.app",
+            "certificate_hash": "004b065644961b8324e7ba180c41dfec4097fd94"
+          }
+        },
+        {
+          "client_id": "34014837965-tek6pmgcmtopvljkdotur9b2h09tbjdi.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC9lN_WhItSCVEqWiHMNUuBrJeWBYG_lQ4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "34014837965-tek6pmgcmtopvljkdotur9b2h09tbjdi.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:34014837965:android:7a39664d79c4255aea7d84",
+        "android_client_info": {
+          "package_name": "dev.velo.ks.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "34014837965-tek6pmgcmtopvljkdotur9b2h09tbjdi.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC9lN_WhItSCVEqWiHMNUuBrJeWBYG_lQ4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "34014837965-tek6pmgcmtopvljkdotur9b2h09tbjdi.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:34014837965:android:242d8662b720ddb6ea7d84",
+        "android_client_info": {
+          "package_name": "dev.velobs.ks.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "34014837965-tek6pmgcmtopvljkdotur9b2h09tbjdi.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC9lN_WhItSCVEqWiHMNUuBrJeWBYG_lQ4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "34014837965-tek6pmgcmtopvljkdotur9b2h09tbjdi.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:34014837965:android:79e1053037999e54ea7d84",
+        "android_client_info": {
+          "package_name": "ks.dev.velobs.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "34014837965-sr9muoklhqg9qcg4v822lvvgeufkqv6s.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "ks.dev.velobs.app",
+            "certificate_hash": "21485245ff8b123e3e76b5640313df061b38eafe"
+          }
+        },
+        {
+          "client_id": "34014837965-tek6pmgcmtopvljkdotur9b2h09tbjdi.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC9lN_WhItSCVEqWiHMNUuBrJeWBYG_lQ4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "34014837965-tek6pmgcmtopvljkdotur9b2h09tbjdi.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:34014837965:android:18ff4e9393696307ea7d84",
+        "android_client_info": {
+          "package_name": "ks.dev.velomsg.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "34014837965-2dcg7r6lif3uepho19tmlfckoj8vqb3l.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "ks.dev.velomsg.app",
+            "certificate_hash": "076f69f12b8e6b7d30d37aef6476ebbb9c7b940e"
+          }
+        },
+        {
+          "client_id": "34014837965-tek6pmgcmtopvljkdotur9b2h09tbjdi.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC9lN_WhItSCVEqWiHMNUuBrJeWBYG_lQ4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "34014837965-tek6pmgcmtopvljkdotur9b2h09tbjdi.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

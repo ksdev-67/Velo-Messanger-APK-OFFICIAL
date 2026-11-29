@@ -199,6 +199,33 @@ js = replaceLiteral(js, 'callSt.id = ref.id;',
   "callSt.id = ref.id;\n  apiCall('/api/call-notify', { callId: ref.id }).catch(() => {});",
   'app.js: push notification for an outgoing call');
 
+// ---- calls: tapping the "is calling you" notification must open the ringing screen ----
+js = replaceLiteral(js, "if (d.chatId) { pendingOpenChat = d.chatId; pendingOpenAt = Date.now(); tryOpenPending(); }",
+  "if (d.chatId) { pendingOpenChat = d.chatId; pendingOpenAt = Date.now(); tryOpenPending(); }\n    if (d.type === 'call' && d.callId) openCallFromPush(String(d.callId), 0);",
+  'app.js: tapping a call notification opens the call');
+js = replaceLiteral(js, 'function tryOpenPending() {',
+  "// A call push was tapped: open the ringing screen if that call is still ringing (the app may still be signing in).\n" +
+  "async function openCallFromPush(callId, tries) {\n" +
+  "  try {\n" +
+  "    if (!state.me) { if (tries < 60) setTimeout(() => openCallFromPush(callId, tries + 1), 500); return; }\n" +
+  "    if (callSt.id || callSt.role) return;                                    // a call screen is already up\n" +
+  "    const s = await getDoc(doc(db, 'calls', callId));\n" +
+  "    if (!s.exists()) return;\n" +
+  "    const d = s.data();\n" +
+  "    if (d.to !== state.me.uid) return;\n" +
+  "    if (d.status === 'ringing' && Date.now() - tsMillis(d.createdAt) < 90000) incomingCall(callId, d);\n" +
+  "    else toast('That call has already ended');\n" +
+  "  } catch (e) { /* ignore */ }\n" +
+  "}\n" +
+  "function tryOpenPending() {",
+  'app.js: open a call from its notification');
+js = replaceLiteral(js, "if (callSt.id || callSt.role) { updateDoc(doc(db, 'calls', id), { status: 'busy' }).catch(() => {}); return; }",
+  "if (callSt.id === id) return;                                                // same call already showing (push tap + live listener)\n  if (callSt.id || callSt.role) { updateDoc(doc(db, 'calls', id), { status: 'busy' }).catch(() => {}); return; }",
+  'app.js: never mark the call you are looking at as busy');
+js = replaceLiteral(js, 'gain.gain.value = 0.06;',
+  "gain.gain.value = kind === 'in' ? 0.35 : 0.06;                                // the incoming ring must be easy to hear",
+  'app.js: louder incoming ring');
+
 fs.writeFileSync(appPath, js);
 
 // ---------------------------------------------------------------- report

@@ -88,20 +88,42 @@ function replaceLiteral(text, from, to, label) {
 const nativeCssSrc = path.join(here, 'velo-native.css');
 if (!fs.existsSync(nativeCssSrc)) { console.error('Missing: ' + nativeCssSrc); process.exit(2); }
 fs.copyFileSync(nativeCssSrc, path.join(wwwDir, 'velo-native.css'));
+for (const f of ['velo-sounds.js', 'velo-call-ui.css']) {
+  const src = path.join(here, f);
+  if (!fs.existsSync(src)) { console.error('Missing: ' + src); process.exit(2); }
+  fs.copyFileSync(src, path.join(wwwDir, f));
+}
+const soundsSrc = path.join(here, 'sounds');
+const soundsDst = path.join(wwwDir, 'sounds');
+fs.mkdirSync(soundsDst, { recursive: true });
+for (const f of fs.readdirSync(soundsSrc)) if (f.endsWith('.wav')) fs.copyFileSync(path.join(soundsSrc, f), path.join(soundsDst, f));
 
 // ---------------------------------------------------------------- index.html
 const indexPath = path.join(wwwDir, 'index.html');
 let html = fs.readFileSync(indexPath, 'utf8');
 
 if (!html.includes('native-bridge.js')) {
-  html = replaceAllChecked(html, /<head>/i, '<head>\n<script src="native-bridge.js"></script>', 'index.html: add native-bridge.js', { min: 1, max: 1 });
+  html = replaceAllChecked(html, /<head>/i, '<head>\n<script src="native-bridge.js"></script>\n<script src="velo-sounds.js"></script>', 'index.html: add native-bridge.js', { min: 1, max: 1 });
 }
 // the OneSignal WEB sdk cannot run in a WebView; the native plugin takes over (see native-bridge.js)
 html = replaceAllChecked(html, /<script[^>]*OneSignalSDK\.page\.js[^>]*><\/script>[ \t]*\r?\n?/gi, '', 'index.html: remove OneSignal web SDK', { min: 0, max: 2 });
 // phone-only layout: fill the WebView, no desktop frame, no --vh measuring (see velo-native.css above)
-html = replaceAllChecked(html, /(<link[^>]*href="style\.css"[^>]*>)/gi, '$1\n<link rel="stylesheet" href="velo-native.css">', 'index.html: add velo-native.css', { min: 1, max: 1 });
+html = replaceAllChecked(html, /(<link[^>]*href="style\.css"[^>]*>)/gi, '$1\n<link rel="stylesheet" href="velo-native.css">\n<link rel="stylesheet" href="velo-call-ui.css">', 'index.html: add velo-native.css', { min: 1, max: 1 });
 // with viewport-fit=cover the page would draw under the status bar; Capacitor then pads it correctly without it
 html = replaceAllChecked(html, /,\s*viewport-fit=cover/gi, '', 'index.html: drop viewport-fit=cover', { min: 0, max: 2 });
+// ---- v2.0: version label, call screen labels, "Sounds" switch
+html = replaceLiteral(html, '<div class="about-ver">Version 1.0</div>', '<div class="about-ver">Version 2.0</div>', 'index.html: About shows Version 2.0');
+html = replaceLiteral(html, '<div class="pulse-ring"></div><div class="pulse-ring d2"></div>', '<div class="pulse-ring"></div><div class="pulse-ring d2"></div><div class="pulse-ring d3"></div>', 'index.html: third call ripple');
+html = replaceLiteral(html, 'id="callMuteBtn" aria-label="Mute"', 'id="callMuteBtn" aria-label="Mute" data-label="Mute"', 'index.html: call button label (mute)');
+html = replaceLiteral(html, 'id="callCamBtn" aria-label="Camera"', 'id="callCamBtn" aria-label="Camera" data-label="Camera"', 'index.html: call button label (camera)');
+html = replaceLiteral(html, 'id="callEndBtn" aria-label="End call"', 'id="callEndBtn" aria-label="End call" data-label="End"', 'index.html: call button label (end)');
+html = replaceLiteral(html, 'id="callAcceptBtn" aria-label="Accept call"', 'id="callAcceptBtn" aria-label="Accept call" data-label="Accept"', 'index.html: call button label (accept)');
+const SOUNDS_ROW = '<label class="toggle-row">\n' +
+  '          <span class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg></span>\n' +
+  '          <span class="tx">Message &amp; Call Sounds</span>\n' +
+  '          <span class="switch"><input type="checkbox" id="toggleSounds" checked><span class="track"></span><span class="knob"></span></span>\n' +
+  '        </label>\n        ';
+html = replaceAllChecked(html, /<label class="toggle-row">(?:(?!<\/label>)[\s\S])*?id="toggleMuteCalls"/, (m) => SOUNDS_ROW + m, 'index.html: sounds switch in Notifications', { min: 1, max: 1 });
 must(html, /<script[^>]*type="module"[^>]*src="app\.js/i, 'index.html: app.js module script');
 fs.writeFileSync(indexPath, html);
 
@@ -199,32 +221,105 @@ js = replaceLiteral(js, 'callSt.id = ref.id;',
   "callSt.id = ref.id;\n  apiCall('/api/call-notify', { callId: ref.id }).catch(() => {});",
   'app.js: push notification for an outgoing call');
 
-// ---- calls: tapping the "is calling you" notification must open the ringing screen ----
+// ---- calls: a call opened from a notification (tap / Answer / Decline) or from a call push ----
 js = replaceLiteral(js, "if (d.chatId) { pendingOpenChat = d.chatId; pendingOpenAt = Date.now(); tryOpenPending(); }",
   "if (d.chatId) { pendingOpenChat = d.chatId; pendingOpenAt = Date.now(); tryOpenPending(); }\n    if (d.type === 'call' && d.callId) openCallFromPush(String(d.callId), 0);",
   'app.js: tapping a call notification opens the call');
-js = replaceLiteral(js, 'function tryOpenPending() {',
-  "// A call push was tapped: open the ringing screen if that call is still ringing (the app may still be signing in).\n" +
-  "async function openCallFromPush(callId, tries) {\n" +
-  "  try {\n" +
-  "    if (!state.me) { if (tries < 60) setTimeout(() => openCallFromPush(callId, tries + 1), 500); return; }\n" +
-  "    if (callSt.id || callSt.role) return;                                    // a call screen is already up\n" +
-  "    const s = await getDoc(doc(db, 'calls', callId));\n" +
-  "    if (!s.exists()) return;\n" +
-  "    const d = s.data();\n" +
-  "    if (d.to !== state.me.uid) return;\n" +
-  "    if (d.status === 'ringing' && Date.now() - tsMillis(d.createdAt) < 90000) incomingCall(callId, d);\n" +
-  "    else toast('That call has already ended');\n" +
-  "  } catch (e) { /* ignore */ }\n" +
-  "}\n" +
-  "function tryOpenPending() {",
-  'app.js: open a call from its notification');
+const CALL_HELPERS = String.raw`// A call push was tapped / answered from a notification: show the ringing screen (and answer it if asked).
+async function openCallFromPush(callId, tries, autoAnswer, quiet) {
+  try {
+    if (!state.me) { if (tries < 60) setTimeout(() => openCallFromPush(callId, tries + 1, autoAnswer, quiet), 500); return; }
+    if (callSt.id === callId && callSt.role) { if (autoAnswer && callSt.role === 'callee' && !callSt.accepted) byId('callAcceptBtn').click(); return; }
+    if (callSt.id || callSt.role) return;                                    // another call screen is already up
+    const s = await getDoc(doc(db, 'calls', callId));
+    const d = s.exists() ? s.data() : null;
+    if (d && d.to !== state.me.uid) return;
+    if (d && d.status === 'ringing' && Date.now() - tsMillis(d.createdAt) < 90000) {
+      incomingCall(callId, d);
+      if (autoAnswer) {
+        let n = 0;
+        const iv = setInterval(() => {
+          n++;
+          if (callSt.id === callId && callSt.role === 'callee' && !callSt.accepted && !byId('callScreen').classList.contains('hidden')) { clearInterval(iv); byId('callAcceptBtn').click(); }
+          else if (n > 80) clearInterval(iv);
+        }, 100);
+      }
+    } else if (!quiet) toast('That call has already ended');
+  } catch (e) { /* ignore */ }
+}
+// Decline pressed on the call notification: tell the caller, then go back to what the person was doing.
+async function veloDeclineCall(callId, tries) {
+  try {
+    if (!state.me) { if (tries < 60) setTimeout(() => veloDeclineCall(callId, tries + 1), 500); return; }
+    if (callSt.id === callId && callSt.role) endCall('user');
+    else await updateDoc(doc(db, 'calls', callId), { status: 'declined' });
+  } catch (e) { /* ignore */ }
+  try { if (window.VeloAndroid && (!callSt.id || callSt.id === callId)) window.VeloAndroid.minimize(); } catch (e) { /* ignore */ }
+}
+window.veloHandleNativeCall = function (c) {
+  try {
+    if (!c || !c.id) return;
+    const id = String(c.id);
+    if (c.action === 'decline') veloDeclineCall(id, 0);
+    else openCallFromPush(id, 0, c.action === 'answer', c.action === 'ring');
+  } catch (e) { /* ignore */ }
+};
+if (window.__veloPendingCall) { const pc = window.__veloPendingCall; window.__veloPendingCall = null; window.veloHandleNativeCall(pc); }
+// Keep the Velo server awake while the app is open, so messages and calls are pushed with no cold-start delay.
+(function veloWarmServer() {
+  let last = 0;
+  const ping = () => {
+    const now = Date.now(); if (now - last < 20000) return; last = now;
+    try { fetch(API_BASE + '/api/warm', { mode: 'cors', cache: 'no-store' }).catch(() => {}); } catch (e) { /* ignore */ }
+  };
+  window.veloWarm = ping;
+  setTimeout(ping, 2500);
+  setInterval(() => { if (!document.hidden) ping(); }, 240000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) ping(); });
+  document.addEventListener('input', (e) => { if (e.target && e.target.id === 'msgInput') ping(); }, true);
+})();
+function tryOpenPending() {`;
+js = replaceLiteral(js, 'function tryOpenPending() {', CALL_HELPERS, 'app.js: open / answer / decline a call from a notification + keep the server warm');
 js = replaceLiteral(js, "if (callSt.id || callSt.role) { updateDoc(doc(db, 'calls', id), { status: 'busy' }).catch(() => {}); return; }",
   "if (callSt.id === id) return;                                                // same call already showing (push tap + live listener)\n  if (callSt.id || callSt.role) { updateDoc(doc(db, 'calls', id), { status: 'busy' }).catch(() => {}); return; }",
   'app.js: never mark the call you are looking at as busy');
-js = replaceLiteral(js, 'gain.gain.value = 0.06;',
-  "gain.gain.value = kind === 'in' ? 0.35 : 0.06;                                // the incoming ring must be easy to hear",
-  'app.js: louder incoming ring');
+
+// ---- v2.0 sounds: message sent / received, call tones ----
+js = replaceLiteral(js, 'const res = await _addDoc(ref, data);',
+  "try { if (window.VeloSound && data && data.from && !data.system && !data.imported && auth.currentUser && data.from === auth.currentUser.uid && /\\/messages$/.test((ref && ref.path) || '')) VeloSound.play('send'); } catch (e) { /* sound never blocks sending */ }   // plays at once, online or offline\n  const res = await _addDoc(ref, data);",
+  'app.js: sound when a message is sent');
+js = replaceLiteral(js, '  if (viewing) return;\n',
+  "  try { window.VeloSound && VeloSound.play('receive', { volume: viewing ? 0.55 : 1 }); } catch (e) { /* ignore */ }\n  if (viewing) return;\n",
+  'app.js: sound when a message arrives');
+js = replaceLiteral(js, "['toggleLastSeen', 'toggleProfileDetails', 'toggleMuteCalls', 'toggleMuteMessages'].forEach(",
+  "['toggleLastSeen', 'toggleProfileDetails', 'toggleMuteCalls', 'toggleMuteMessages', 'toggleSounds'].forEach(",
+  'app.js: remember the Sounds switch');
+
+// ---- v2.0 call screen: state attributes for the new look, tones, native ring hand-over ----
+js = replaceLiteral(js, "function setCallUI(mode) {\n  byId('callScreen').classList.remove('hidden');",
+  "function setCallUI(mode) {\n  byId('callScreen').classList.remove('hidden');\n  byId('callScreen').dataset.mode = mode; byId('callScreen').dataset.kind = callSt.kind;\n  byId('callEndBtn').setAttribute('data-label', mode === 'incoming' ? 'Decline' : 'End');",
+  'app.js: call screen state attributes');
+js = replaceLiteral(js, "{ outgoing: 'Calling…', incoming: 'Incoming ' + callSt.kind + ' call', connecting: 'Connecting…', live:",
+  "{ outgoing: 'Calling', incoming: 'Incoming ' + callSt.kind + ' call', connecting: 'Connecting', live:",
+  'app.js: call status wording');
+js = replaceLiteral(js, 'function ringStart(kind) {\n  ringStop();',
+  "function ringStart(kind) {\n  ringStop();\n  try { if (kind === 'in' && window.VeloAndroid && callSt.id && window.VeloAndroid.isCallRinging(String(callSt.id))) return; } catch (e) { /* ignore */ }   // the notification is already ringing\n  try { if (window.VeloSound && VeloSound.ring(kind)) return; } catch (e) { /* ignore */ }",
+  'app.js: professional ringtone / calling tone');
+js = replaceLiteral(js, 'function ringStop() { if (callSt.ring) {',
+  'function ringStop() { try { window.VeloSound && VeloSound.stopRing(); } catch (e) { /* ignore */ } if (callSt.ring) {',
+  'app.js: stop the call tone');
+js = replaceLiteral(js, 'callSt.connected = true;\n  ringStop(); clearTimeout(callSt.ringTimeout);',
+  "callSt.connected = true;\n  ringStop(); clearTimeout(callSt.ringTimeout);\n  try { window.VeloSound && VeloSound.play('call_connect'); } catch (e) { /* ignore */ }",
+  'app.js: call connected tone');
+js = replaceLiteral(js, 'callSt.ended = true;\n  const { id, role, peerId, kind, connected, accepted, chatId } = callSt;',
+  "callSt.ended = true;\n  try { window.VeloSound && VeloSound.play('call_end'); } catch (e) { /* ignore */ }\n  const { id, role, peerId, kind, connected, accepted, chatId } = callSt;",
+  'app.js: call ended tone');
+js = replaceLiteral(js, '  callSt.accepted = true;\n  ringStop();',
+  "  callSt.accepted = true;\n  try { window.VeloAndroid && window.VeloAndroid.cancelCall(String(callSt.id || '')); } catch (e) { /* ignore */ }   // stop the notification ringing\n  ringStop();",
+  'app.js: answering stops the notification ring');
+js = replaceLiteral(js, 'function finishCall() {\n  clearInterval(callSt.timer);',
+  "function finishCall() {\n  try { if (window.VeloAndroid) { window.VeloAndroid.cancelCall(String(callSt.id || '')); window.VeloAndroid.callEnded(); } } catch (e) { /* ignore */ }\n  clearInterval(callSt.timer);",
+  'app.js: call finished -> stop notification, leave the lock screen');
 
 fs.writeFileSync(appPath, js);
 

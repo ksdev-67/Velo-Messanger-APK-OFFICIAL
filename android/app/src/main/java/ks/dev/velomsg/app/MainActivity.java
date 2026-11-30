@@ -1,10 +1,26 @@
 package ks.dev.velomsg.app;
 
+import android.content.Intent;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.WindowManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
+import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        VeloNotify.ensureChannels(this);
+        try {
+            WebView web = getBridge().getWebView();
+            if (web != null) web.addJavascriptInterface(new VeloBridge(this), "VeloAndroid");
+        } catch (Exception ignored) { }
+        handleCallIntent(getIntent());
+    }
+
     @Override
     public void onStart() {
         super.onStart();
@@ -17,5 +33,78 @@ public class MainActivity extends BridgeActivity {
                 settings.setTextZoom(100);
             }
         } catch (Exception ignored) { }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        VeloNotify.foreground = true;
+        pokePage();
+    }
+
+    @Override
+    public void onPause() {
+        VeloNotify.foreground = false;
+        super.onPause();
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        showOverLockScreen(false);              // only a ringing / running call may sit on top of the lock screen
+    }
+
+    @Override
+    public void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleCallIntent(intent);
+        pokePage();
+    }
+
+    /** A call notification (body, full-screen alert, Answer or Decline button) opened the app. */
+    private void handleCallIntent(Intent intent) {
+        try {
+            if (intent == null) return;
+            String id = intent.getStringExtra(VeloNotify.EXTRA_ID);
+            if (id == null || id.isEmpty()) return;
+            String action = intent.getStringExtra(VeloNotify.EXTRA_ACTION);
+            if (action == null) action = "open";
+            JSONObject o = new JSONObject();
+            o.put("id", id);
+            o.put("name", intent.getStringExtra(VeloNotify.EXTRA_NAME));
+            o.put("kind", intent.getStringExtra(VeloNotify.EXTRA_KIND));
+            o.put("action", action);
+            o.put("t", System.currentTimeMillis());
+            VeloNotify.pendingCall = o.toString();
+            intent.removeExtra(VeloNotify.EXTRA_ID);                     // handled once
+            if ("answer".equals(action) || "decline".equals(action)) VeloNotify.cancelCall(this, id);   // stop the ringing at once
+            if (!"decline".equals(action)) showOverLockScreen(true);
+        } catch (Throwable ignored) { }
+    }
+
+    public void showOverLockScreen(boolean on) {
+        try {
+            if (Build.VERSION.SDK_INT >= 27) {
+                setShowWhenLocked(on);
+                setTurnScreenOn(on);
+            } else {
+                int f = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON;
+                if (on) getWindow().addFlags(f); else getWindow().clearFlags(f);
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    /** asks the web page to look for a call that was just opened from a notification */
+    private void pokePage() {
+        try {
+            final WebView web = getBridge().getWebView();
+            if (web == null) return;
+            web.post(new Runnable() {
+                public void run() {
+                    try { web.evaluateJavascript("window.veloCheckNativeCall&&window.veloCheckNativeCall()", null); } catch (Throwable ignored) { }
+                }
+            });
+        } catch (Throwable ignored) { }
     }
 }

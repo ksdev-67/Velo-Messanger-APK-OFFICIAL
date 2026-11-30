@@ -32,6 +32,7 @@ env:
   APP_DIR: velo-msg
   PACKAGE: ks.dev.velomsg.app
   FILE_PREFIX: Velo-Messenger
+  APP_VERSION: "2.0.1"                # shown as the app version on the phone (versionName); versionCode = build number
   BUILD_TYPE: ${{ inputs.build_type || 'release' }}
   # The apps do not use location, so OneSignal's optional location module (and its location permission) is left out.
   # Delete this line if you ever want it back.
@@ -164,7 +165,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ARGS="--no-daemon --stacktrace -PveloVersionCode=${{ github.run_number }} -PveloVersionName=1.0.${{ github.run_number }}"
+          ARGS="--no-daemon --stacktrace -PveloVersionCode=${{ github.run_number }} -PveloVersionName=${APP_VERSION}"
           case "$BUILD_TYPE" in
             debug)   ./gradlew assembleDebug $ARGS ;;
             both)    ./gradlew assembleRelease assembleDebug $ARGS ;;
@@ -174,7 +175,7 @@ jobs:
       - name: Collect the APK(s)
         run: |
           mkdir -p dist
-          V="1.0.${{ github.run_number }}"
+          V="${APP_VERSION}"
           if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
             cp android/app/build/outputs/apk/release/app-release.apk "dist/${FILE_PREFIX}-v${V}-release.apk"
           fi
@@ -208,8 +209,8 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release }}
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: velo-msg-v1.0.${{ github.run_number }}
-          name: "Velo Messenger 1.0.${{ github.run_number }}"
+          tag_name: velo-msg-v${{ env.APP_VERSION }}-b${{ github.run_number }}
+          name: "Velo Messenger ${{ env.APP_VERSION }} (build ${{ github.run_number }})"
           body: |
             **Velo Messenger** for Android - package `ks.dev.velomsg.app`, build ${{ github.run_number }}.
             Download the `.apk` below, open it on your phone and allow "Install unknown apps" when asked.

@@ -510,5 +510,31 @@
   window.addEventListener('focus', function () { forceRepaint(); });
   window.addEventListener('load', function () { setTimeout(forceRepaint, 600); });
 
+  // A call that was opened from a notification (ringing alert, Answer, Decline) is handed over by the native code.
+  window.veloCheckNativeCall = function () {
+    try {
+      var A = window.VeloAndroid;
+      if (!A || !A.takePendingCall) return;
+      var s = A.takePendingCall();
+      if (!s) return;
+      var c = JSON.parse(s);
+      if (window.veloHandleNativeCall) window.veloHandleNativeCall(c); else window.__veloPendingCall = c;   // app.js may not be ready yet
+    } catch (e) { warn('native call', e); }
+  };
+  setInterval(window.veloCheckNativeCall, 1500);
+  window.addEventListener('load', function () { setTimeout(window.veloCheckNativeCall, 300); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) window.veloCheckNativeCall(); });
+
+  // Android 14+: once, explain and open the "full-screen notifications" switch so calls can open over the lock screen
+  (function askFullScreenAlerts() {
+    var n = 0;
+    var t = setInterval(function () {
+      if (++n > 180) { clearInterval(t); return; }
+      if (!insideApp()) return;
+      clearInterval(t);
+      setTimeout(function () { try { if (window.VeloAndroid && window.VeloAndroid.askFullScreenOnce) window.VeloAndroid.askFullScreenOnce(); } catch (e) { /* ignore */ } }, 12000);
+    }, 1000);
+  })();
+
   log('ready (Android native bridge)');
 })();

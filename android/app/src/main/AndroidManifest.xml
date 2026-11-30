@@ -30,6 +30,8 @@
 
         <!-- OneSignal: open the app (not the browser) when a notification is tapped -->
         <meta-data android:name="com.onesignal.suppressLaunchURLs" android:value="true" />
+        <!-- OneSignal: runs the moment a push arrives (even when the app is closed): ringing call screen, banner channels -->
+        <meta-data android:name="com.onesignal.NotificationServiceExtension" android:value="ks.dev.velomsg.app.VeloNotificationExtension" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -58,6 +60,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- incoming calls open the call screen over the lock screen -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- photos / videos / audio / files (attachments, saving media, backups) -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />

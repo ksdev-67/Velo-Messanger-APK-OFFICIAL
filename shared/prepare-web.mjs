@@ -217,9 +217,10 @@ js = replaceLiteral(js, 'function pushLogout() {',
   'app.js: forget it on log-out');
 
 // ---- calls: ring the other person with a push notification (needs api/call-notify.js on the Velo server) ----
-js = replaceLiteral(js, 'callSt.id = ref.id;',
-  "callSt.id = ref.id;\n  apiCall('/api/call-notify', { callId: ref.id }).catch(() => {});",
-  'app.js: push notification for an outgoing call');
+// the call push starts at the same moment as the call document is written (the server waits for the document to land)
+js = replaceLiteral(js, "try { ref = await addDoc(collection(db, 'calls'), { from: state.me.uid,",
+  "try { ref = doc(collection(db, 'calls')); apiCall('/api/call-notify', { callId: ref.id }).catch(() => {}); await setDoc(ref, { from: state.me.uid,",
+  'app.js: push notification for an outgoing call (sent while the call is being saved)');
 
 // ---- calls: a call opened from a notification (tap / Answer / Decline) or from a call push ----
 js = replaceLiteral(js, "if (d.chatId) { pendingOpenChat = d.chatId; pendingOpenAt = Date.now(); tryOpenPending(); }",
@@ -265,16 +266,18 @@ window.veloHandleNativeCall = function (c) {
   } catch (e) { /* ignore */ }
 };
 if (window.__veloPendingCall) { const pc = window.__veloPendingCall; window.__veloPendingCall = null; window.veloHandleNativeCall(pc); }
-// Keep the Velo server awake while the app is open, so messages and calls are pushed with no cold-start delay.
+// Keep the Velo server (and the phone's connection to it) awake while the app is open, so messages and calls are pushed with no cold-start or connection delay.
 (function veloWarmServer() {
   let last = 0;
   const ping = () => {
     const now = Date.now(); if (now - last < 20000) return; last = now;
-    try { fetch(API_BASE + '/api/warm', { mode: 'cors', cache: 'no-store' }).catch(() => {}); } catch (e) { /* ignore */ }
+    // The same kind of request the real push makes (same headers) → also opens the connection and fills the browser's CORS pre-check cache.
+    const w = (path) => { try { fetch(API_BASE + path, { method: 'POST', mode: 'cors', cache: 'no-store', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer warm' }, body: '{"warm":true}' }).catch(() => {}); } catch (e) { /* ignore */ } };
+    w('/api/notify'); w('/api/call-notify');
   };
   window.veloWarm = ping;
   setTimeout(ping, 2500);
-  setInterval(() => { if (!document.hidden) ping(); }, 240000);
+  setInterval(() => { if (!document.hidden) ping(); }, 170000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ping(); });
   document.addEventListener('input', (e) => { if (e.target && e.target.id === 'msgInput') ping(); }, true);
 })();
@@ -286,8 +289,20 @@ js = replaceLiteral(js, "if (callSt.id || callSt.role) { updateDoc(doc(db, 'call
 
 // ---- v2.0 sounds: message sent / received, call tones ----
 js = replaceLiteral(js, 'const res = await _addDoc(ref, data);',
-  "try { if (window.VeloSound && data && data.from && !data.system && !data.imported && auth.currentUser && data.from === auth.currentUser.uid && /\\/messages$/.test((ref && ref.path) || '')) VeloSound.play('send'); } catch (e) { /* sound never blocks sending */ }   // plays at once, online or offline\n  const res = await _addDoc(ref, data);",
-  'app.js: sound when a message is sent');
+  "try { if (window.VeloSound && data && data.from && !data.system && !data.imported && auth.currentUser && data.from === auth.currentUser.uid && /\\/messages$/.test((ref && ref.path) || '')) VeloSound.play('send'); } catch (e) { /* sound never blocks sending */ }   // plays at once, online or offline\n" +
+  "  let res;\n" +
+  "  if (data && !data.system && !data.imported && /^chats\\/[^/]+\\/messages$/.test((ref && ref.path) || '')) {\n" +
+  "    res = doc(ref);                                                  // the message id is made first, so the push can leave at the same moment the message is saved\n" +
+  "    try { pushAfterAdd(ref, res, data); } catch (e) { /* never block sending */ }\n" +
+  "    await setDoc(res, data);\n" +
+  "  } else res = await _addDoc(ref, data);",
+  'app.js: sound when a message is sent + push while it is being saved');
+js = replaceLiteral(js, 'function pushAfterAdd(ref, res, data) {',
+  "function pushAfterAdd(ref, res, data) {\n  try { const seen = (window.__veloPushed = window.__veloPushed || new Set()); if (res && res.id) { if (seen.has(res.id)) return; seen.add(res.id); if (seen.size > 200) seen.delete(seen.values().next().value); } } catch (e) { /* ignore */ }",
+  'app.js: never push the same message twice');
+js = replaceLiteral(js, "apiCall('/api/notify', { chatId: m[1], messageId: res.id, appUrl: new URL('.', document.baseURI).href }).catch(() => {});",
+  "apiCall('/api/notify', { chatId: m[1], messageId: res.id, to: chat ? (chat.participants || []).filter(p => p !== state.me.uid) : undefined, appUrl: new URL('.', document.baseURI).href }).catch(() => { try { window.__veloPushed.delete(res.id); } catch (e) { /* ignore */ } });   // if it failed (offline), the call after the message is saved tries again",
+  'app.js: tell the server who is in the chat (saves one round trip)');
 js = replaceLiteral(js, '  if (viewing) return;\n',
   "  try { window.VeloSound && VeloSound.play('receive', { volume: viewing ? 0.55 : 1 }); } catch (e) { /* ignore */ }\n  if (viewing) return;\n",
   'app.js: sound when a message arrives');

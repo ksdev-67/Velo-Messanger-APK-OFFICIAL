@@ -1,6 +1,10 @@
 package ks.dev.velomsg.app;
 
+import android.app.Activity;
 import android.content.Intent;
+import android.media.Ringtone;
+import android.media.RingtoneManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowManager;
@@ -10,13 +14,17 @@ import com.getcapacitor.BridgeActivity;
 import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
+    private static final int REQ_PICK_SOUND = 6701;
+    private boolean pickingCallSound = false;
+    private VeloBridge veloBridge;
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         VeloNotify.ensureChannels(this);
         try {
             WebView web = getBridge().getWebView();
-            if (web != null) web.addJavascriptInterface(new VeloBridge(this), "VeloAndroid");
+            if (web != null) { veloBridge = new VeloBridge(this); web.addJavascriptInterface(veloBridge, "VeloAndroid"); }
         } catch (Exception ignored) { }
         handleCallIntent(getIntent());
     }
@@ -51,6 +59,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onStop() {
         super.onStop();
+        if (veloBridge != null) veloBridge.stopRing();      // the page can't stop a tone once the app is in the background
         showOverLockScreen(false);              // only a ringing / running call may sit on top of the lock screen
     }
 
@@ -103,6 +112,62 @@ public class MainActivity extends BridgeActivity {
             web.post(new Runnable() {
                 public void run() {
                     try { web.evaluateJavascript("window.veloCheckNativeCall&&window.veloCheckNativeCall()", null); } catch (Throwable ignored) { }
+                }
+            });
+        } catch (Throwable ignored) { }
+    }
+
+    /** Settings > Notifications > "Choose from phone": opens Android's own sound picker. */
+    public void pickSound(boolean call) {
+        try {
+            pickingCallSound = call;
+            Intent i = new Intent(RingtoneManager.ACTION_RINGTONE_PICKER);
+            i.putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, call ? RingtoneManager.TYPE_RINGTONE : RingtoneManager.TYPE_NOTIFICATION);
+            i.putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, call ? "Call ringtone" : "Notification sound");
+            i.putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true);
+            i.putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false);
+            i.putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, VeloNotify.defaultUri(call));
+            i.putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, VeloNotify.soundUri(this, call));
+            startActivityForResult(i, REQ_PICK_SOUND);
+        } catch (Throwable ignored) { }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_PICK_SOUND || resultCode != Activity.RESULT_OK || data == null) return;
+        try {
+            boolean call = pickingCallSound;
+            Uri uri = data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI);
+            if (uri == null) return;
+            String choice;
+            if (uri.equals(VeloNotify.defaultUri(call))) {
+                choice = "default";
+            } else {
+                String title = "";
+                try {
+                    Ringtone r = RingtoneManager.getRingtone(this, uri);
+                    if (r != null) title = r.getTitle(this);
+                } catch (Throwable ignored) { }
+                if (title == null) title = "";
+                choice = "uri:" + uri.toString() + "|" + title.replace('|', ' ');
+            }
+            VeloNotify.setSoundChoice(this, call, choice);
+            VeloNotify.ensureChannels(this);
+            if (veloBridge != null) veloBridge.preview(call);
+            soundChangedPage();
+        } catch (Throwable ignored) { }
+    }
+
+    /** tells the Settings page that a sound choice changed, so it shows the new name */
+    public void soundChangedPage() {
+        try {
+            final WebView web = getBridge().getWebView();
+            if (web == null) return;
+            web.post(new Runnable() {
+                public void run() {
+                    try { web.evaluateJavascript("window.veloSoundChanged&&window.veloSoundChanged()", null); } catch (Throwable ignored) { }
                 }
             });
         } catch (Throwable ignored) { }

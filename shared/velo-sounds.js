@@ -7,6 +7,10 @@
    sounds through the Android notification channels (res/raw).
 
    Switch off in  Settings > Notifications > Sounds  (localStorage 'velo:toggleSounds' = '0').
+
+   Inside the Android app the person can choose the phone's own sound (default) or any other sound for
+   messages and calls (Settings > Notifications).  Unless "Velo" is chosen, the "message received" sound and
+   the incoming-call ringtone are then played by the phone itself (window.VeloAndroid) instead of the files here.
    ========================================================================== */
 (function () {
   'use strict';
@@ -20,6 +24,11 @@
   var ctx = null, buffers = {}, loading = {}, pool = {}, ringEl = null, ringVibe = null;
 
   function enabled() { try { return localStorage.getItem('velo:toggleSounds') !== '0'; } catch (e) { return true; } }
+  // true when the Android app should play this sound itself (the person did not choose "Velo")
+  function phoneSound(kind) {
+    try { var a = window.VeloAndroid; return !!(a && a.soundMode && a.soundMode(kind) !== 'velo'); } catch (e) { return false; }
+  }
+  var ringOnPhone = false;
   function getCtx() {
     if (ctx) return ctx;
     try { var C = window.AudioContext || window.webkitAudioContext; if (C) ctx = new C(); } catch (e) { ctx = null; }
@@ -60,6 +69,9 @@
 
   function play(name, opts) {
     if (!enabled() || !FILES[name]) return;
+    if (name === 'receive' && phoneSound('msg')) {
+      try { window.VeloAndroid.playTone('msg', (opts && typeof opts.volume === 'number') ? opts.volume : 1); return; } catch (e) { /* fall back to Velo's own sound */ }
+    }
     var vol = (VOLUME[name] || 0.8) * ((opts && typeof opts.volume === 'number') ? opts.volume : 1);
     var c = ctx;
     if (c && c.state === 'running' && buffers[name]) {
@@ -78,6 +90,18 @@
   function ring(kind) {
     stopRing();
     if (!enabled() && kind !== 'in') return true;                  // sounds are off: stay silent (calls still ring)
+    if (kind === 'in' && phoneSound('call')) {                     // the phone's own ringtone (or the one chosen in Settings)
+      try {
+        if (window.VeloAndroid.startRing()) {
+          ringOnPhone = true;
+          if (navigator.vibrate) {
+            var buzz2 = function () { try { navigator.vibrate([600, 300, 600]); } catch (e) { /* ignore */ } };
+            buzz2(); ringVibe = setInterval(buzz2, 3200);
+          }
+          return true;
+        }
+      } catch (e) { ringOnPhone = false; }
+    }
     try {
       var name = kind === 'in' ? 'ringtone' : 'ringback';
       ringEl = new Audio(BASE + FILES[name]);
@@ -91,6 +115,7 @@
     } catch (e) { ringEl = null; return false; }
   }
   function stopRing() {
+    if (ringOnPhone) { ringOnPhone = false; try { window.VeloAndroid.stopRing(); } catch (e) { /* ignore */ } }
     if (ringVibe) { clearInterval(ringVibe); ringVibe = null; try { navigator.vibrate && navigator.vibrate(0); } catch (e) { /* ignore */ } }
     if (ringEl) { try { ringEl.pause(); ringEl.src = ''; } catch (e) { /* ignore */ } ringEl = null; }
   }

@@ -32,7 +32,7 @@ env:
   APP_DIR: velo-msg
   PACKAGE: ks.dev.velomsg.app
   FILE_PREFIX: Velo-Messenger
-  APP_VERSION: "2.0.1"                # shown as the app version on the phone (versionName); versionCode = build number
+  APP_VERSION: "2.0.2"                # shown as the app version on the phone (versionName); versionCode = build number
   BUILD_TYPE: ${{ inputs.build_type || 'release' }}
   # The apps do not use location, so OneSignal's optional location module (and its location permission) is left out.
   # Delete this line if you ever want it back.

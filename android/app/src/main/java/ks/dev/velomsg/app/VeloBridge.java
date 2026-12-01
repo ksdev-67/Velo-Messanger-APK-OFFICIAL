@@ -3,10 +3,17 @@ package ks.dev.velomsg.app;
 import android.app.AlertDialog;
 import android.app.NotificationManager;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.media.AudioAttributes;
+import android.media.Ringtone;
+import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.webkit.JavascriptInterface;
 
@@ -75,6 +82,177 @@ public class VeloBridge {
                                         act.startActivity(i);
                                     } catch (Throwable ignored) { }
                                 }
+                            }).show();
+                } catch (Throwable ignored) { }
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------ notification sounds (Settings > Notifications)
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private Ringtone playing;            // a short tone (message sound / preview)
+    private Ringtone ringing;            // the looping ringtone of a call while the app is open
+    private Runnable stopPlaying, relooper;
+
+    /** "default" | "velo" | "custom"  (kind = "msg" or "call") */
+    @JavascriptInterface
+    public String soundMode(String kind) { return VeloNotify.soundMode(act, "call".equals(kind)); }
+
+    /** text for the Settings row: "Phone default", "Velo" or the name of the sound the person picked */
+    @JavascriptInterface
+    public String soundLabel(String kind) { return VeloNotify.soundLabel(act, "call".equals(kind)); }
+
+    /** Opens the "choose a sound" list: Phone default / Velo / Choose from phone. */
+    @JavascriptInterface
+    public void chooseSound(final String kind) {
+        act.runOnUiThread(new Runnable() {
+            public void run() {
+                try {
+                    final boolean call = "call".equals(kind);
+                    String mode = VeloNotify.soundMode(act, call);
+                    int checked = "velo".equals(mode) ? 1 : "custom".equals(mode) ? 2 : 0;
+                    String[] items = new String[] { "Phone default", "Velo", "Choose from phone\u2026" };
+                    new AlertDialog.Builder(act)
+                            .setTitle(call ? "Call ringtone" : "Notification sound")
+                            .setSingleChoiceItems(items, checked, new DialogInterface.OnClickListener() {
+                                public void onClick(DialogInterface d, int which) {
+                                    d.dismiss();
+                                    if (which == 2) { act.pickSound(call); return; }
+                                    VeloNotify.setSoundChoice(act, call, which == 1 ? "velo" : "default");
+                                    VeloNotify.ensureChannels(act);
+                                    preview(call);
+                                    act.soundChangedPage();
+                                }
+                            })
+                            .setNegativeButton("Cancel", null)
+                            .show();
+                } catch (Throwable ignored) { }
+            }
+        });
+    }
+
+    private Ringtone makeTone(boolean call, double volume) {
+        try {
+            Ringtone r = RingtoneManager.getRingtone(act, VeloNotify.soundUri(act, call));
+            if (r == null) return null;
+            r.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(call ? AudioAttributes.USAGE_NOTIFICATION_RINGTONE : AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+            if (Build.VERSION.SDK_INT >= 28 && volume > 0 && volume < 1) r.setVolume((float) volume);
+            return r;
+        } catch (Throwable t) { return null; }
+    }
+
+    /** plays the chosen sound for a moment (used right after the person picks one) */
+    public void preview(final boolean call) {
+        main.post(new Runnable() { public void run() { playShort(call, 1, 3000); } });
+    }
+
+    private void playShort(boolean call, double volume, long maxMs) {
+        try {
+            if (playing != null) { try { playing.stop(); } catch (Throwable ignored) { } }
+            if (stopPlaying != null) main.removeCallbacks(stopPlaying);
+            final Ringtone r = makeTone(call, volume);
+            playing = r;
+            if (r == null) return;
+            r.play();
+            stopPlaying = new Runnable() { public void run() { try { r.stop(); } catch (Throwable ignored) { } } };
+            main.postDelayed(stopPlaying, maxMs);
+        } catch (Throwable ignored) { }
+    }
+
+    /** The app is open and a message arrived: play the chosen notification sound (the page asks for this when it is not "Velo"). */
+    @JavascriptInterface
+    public void playTone(String kind, double volume) {
+        final double v = volume;
+        main.post(new Runnable() { public void run() { playShort(false, v, 2500); } });
+    }
+
+    /** The app is open and a call is coming in: ring with the chosen ringtone until stopRing(). */
+    @JavascriptInterface
+    public boolean startRing() {
+        main.post(new Runnable() {
+            public void run() {
+                try {
+                    stopRingNow();
+                    final Ringtone r = makeTone(true, 1);
+                    ringing = r;
+                    if (r == null) return;
+                    if (Build.VERSION.SDK_INT >= 28) r.setLooping(true);
+                    r.play();
+                    main.postDelayed(new Runnable() { public void run() { if (ringing == r) stopRingNow(); } }, 60000);   // a call never rings longer than a minute
+                    if (Build.VERSION.SDK_INT < 28) {          // older phones: start it again every few seconds
+                        relooper = new Runnable() {
+                            public void run() {
+                                try { if (ringing == r) { if (!r.isPlaying()) r.play(); main.postDelayed(this, 1500); } } catch (Throwable ignored) { }
+                            }
+                        };
+                        main.postDelayed(relooper, 1500);
+                    }
+                } catch (Throwable ignored) { }
+            }
+        });
+        return true;
+    }
+
+    @JavascriptInterface
+    public void stopRing() { main.post(new Runnable() { public void run() { stopRingNow(); } }); }
+
+    private void stopRingNow() {
+        try {
+            if (relooper != null) { main.removeCallbacks(relooper); relooper = null; }
+            Ringtone r = ringing; ringing = null;
+            if (r != null) r.stop();
+        } catch (Throwable ignored) { }
+    }
+
+    // ------------------------------------------------------------------ battery: messages and calls arrive at once only if Android does not put the app to sleep
+    @JavascriptInterface
+    public boolean batteryUnrestricted() {
+        try {
+            if (Build.VERSION.SDK_INT < 23) return true;
+            PowerManager pm = (PowerManager) act.getSystemService(Context.POWER_SERVICE);
+            return pm == null || pm.isIgnoringBatteryOptimizations(act.getPackageName());
+        } catch (Throwable t) { return true; }
+    }
+
+    /** Opens Android's "allow Velo to run without battery limits" question (or the battery settings list). */
+    @JavascriptInterface
+    public void openBatterySettings() {
+        act.runOnUiThread(new Runnable() {
+            public void run() {
+                try {
+                    Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + act.getPackageName()));
+                    act.startActivity(i);
+                    return;
+                } catch (Throwable ignored) { }
+                try {
+                    act.startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                    return;
+                } catch (Throwable ignored) { }
+                try {
+                    act.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + act.getPackageName())));
+                } catch (Throwable ignored) { }
+            }
+        });
+    }
+
+    /** Asks once, with a short explanation, so pushes are not held back by battery saving. */
+    @JavascriptInterface
+    public void askBatteryOnce() {
+        act.runOnUiThread(new Runnable() {
+            public void run() {
+                try {
+                    if (batteryUnrestricted()) return;
+                    final SharedPreferences sp = act.getSharedPreferences("velo", Context.MODE_PRIVATE);
+                    if (sp.getBoolean("askedBattery", false)) return;
+                    sp.edit().putBoolean("askedBattery", true).apply();
+                    new AlertDialog.Builder(act)
+                            .setTitle("Get messages and calls instantly")
+                            .setMessage("Android can delay notifications to save battery. Allow Velo to run without battery limits so messages and calls arrive the second they are sent.")
+                            .setNegativeButton("Not now", null)
+                            .setPositiveButton("Allow", new DialogInterface.OnClickListener() {
+                                public void onClick(DialogInterface d, int w) { openBatterySettings(); }
                             }).show();
                 } catch (Throwable ignored) { }
             }

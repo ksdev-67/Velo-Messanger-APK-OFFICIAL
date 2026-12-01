@@ -536,5 +536,60 @@
     }, 1000);
   })();
 
+  // Once, a bit later (after the full-screen question): allow Velo to run without battery limits, so pushes arrive at once
+  (function askBatteryAlerts() {
+    var n = 0;
+    var t = setInterval(function () {
+      if (++n > 240) { clearInterval(t); return; }
+      if (!insideApp()) return;
+      clearInterval(t);
+      setTimeout(function () { try { if (window.VeloAndroid && window.VeloAndroid.askBatteryOnce) window.VeloAndroid.askBatteryOnce(); } catch (e) { /* ignore */ } }, 30000);
+    }, 1000);
+  })();
+
+  // Settings > Notifications: "Notification sound", "Call ringtone" and "Instant delivery (battery)" rows
+  // (the rows are in index.html but hidden; they only make sense inside the Android app)
+  (function settingsRows() {
+    function A() { return window.VeloAndroid; }
+    function paint() {
+      try {
+        var a = A();
+        if (!a) return;
+        [['soundRowMsg', 'soundValMsg', 'msg'], ['soundRowCall', 'soundValCall', 'call']].forEach(function (r) {
+          var row = document.getElementById(r[0]), val = document.getElementById(r[1]);
+          if (!row || !val || !a.soundLabel) return;
+          row.style.display = ''; val.textContent = a.soundLabel(r[2]) + '  \u203A';
+        });
+        var b = document.getElementById('batteryRow'), bv = document.getElementById('batteryVal');
+        if (b && bv && a.batteryUnrestricted) {
+          b.style.display = '';
+          bv.textContent = (a.batteryUnrestricted() ? 'On' : 'Tap to allow') + '  \u203A';
+        }
+      } catch (e) { warn('settings rows', e); }
+    }
+    function act(id) {
+      var a = A();
+      if (!a) return;
+      try {
+        if (id === 'soundRowMsg') a.chooseSound('msg');
+        else if (id === 'soundRowCall') a.chooseSound('call');
+        else if (id === 'batteryRow') a.openBatterySettings();
+      } catch (e) { warn('settings row', e); }
+    }
+    window.veloSoundChanged = paint;
+    document.addEventListener('click', function (ev) {
+      var t = ev.target && ev.target.closest ? ev.target.closest('#soundRowMsg,#soundRowCall,#batteryRow') : null;
+      if (t) act(t.id);
+    }, true);
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      var t = ev.target && ev.target.closest ? ev.target.closest('#soundRowMsg,#soundRowCall,#batteryRow') : null;
+      if (t) { ev.preventDefault(); act(t.id); }
+    }, true);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) paint(); });   // coming back from the battery question
+    window.addEventListener('load', function () { setTimeout(paint, 500); setTimeout(paint, 3000); });
+    setInterval(paint, 5000);
+  })();
+
   log('ready (Android native bridge)');
 })();

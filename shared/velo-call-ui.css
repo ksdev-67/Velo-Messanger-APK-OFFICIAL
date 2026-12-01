@@ -96,3 +96,40 @@
 @media (prefers-reduced-motion: reduce) {
   .call-screen *, .call-screen *::before, .call-screen *::after { animation: none !important; }
 }
+
+/* ---------------------------------------------------------------------------------------------
+   Short windows (split-screen, pop-up windows, small phones): everything shrinks step by step so the
+   avatar, the name and the buttons never overlap.  Same selectors as above so these win by order.
+   ------------------------------------------------------------------------------------------- */
+@media (max-height: 640px) {
+  .call-screen .call-bg::before { top: calc(36px + env(safe-area-inset-top, 0px)); width: 250px; height: 250px; margin-left: -125px; }
+  .call-screen .call-top { margin-top: calc(16px + env(safe-area-inset-top, 0px)); font-size: 11.5px; }
+  .call-screen .call-avatar-wrap { width: 112px; height: 112px; margin-top: 10px; }
+  .call-screen .call-avatar-wrap .avatar { width: 92px; height: 92px; font-size: 32px; }
+  .call-screen .pulse-ring { inset: 8px; }
+  .call-screen .call-name { margin-top: 10px; font-size: 22px; }
+  .call-screen .call-timer { margin-top: 6px; padding: 3px 12px; font-size: 13px; }
+  .call-screen .call-actions { bottom: calc(10px + env(safe-area-inset-bottom, 0px)) !important; padding: 12px 8px 30px; border-radius: 26px; }
+  .call-screen[data-mode="incoming"] .call-actions { padding: 0 22px 30px; }
+  .call-screen .call-btn, .call-screen .call-btn.end { width: 56px; height: 56px; }
+  .call-screen .call-btn.accept, .call-screen[data-mode="incoming"] .call-btn.end { width: 64px; height: 64px; }
+  .call-screen .call-btn::after { top: calc(100% + 6px); font-size: 11px; }
+}
+@media (max-height: 460px) {
+  .call-screen .call-bg::before { display: none; }
+  .call-screen .call-top { margin-top: calc(8px + env(safe-area-inset-top, 0px)); font-size: 10.5px; letter-spacing: 1.3px; }
+  .call-screen .call-avatar-wrap { width: 74px; height: 74px; margin-top: 6px; }
+  .call-screen .call-avatar-wrap .avatar { width: 60px; height: 60px; font-size: 22px; box-shadow: 0 0 0 3px rgba(255,255,255,.12); }
+  .call-screen .pulse-ring { inset: 5px; }
+  .call-screen .call-name { margin-top: 5px; font-size: 18px; }
+  .call-screen .call-timer { margin-top: 4px; padding: 2px 10px; font-size: 12px; }
+  .call-screen .call-actions { bottom: calc(6px + env(safe-area-inset-bottom, 0px)) !important; padding: 8px 6px; border-radius: 22px; }
+  .call-screen[data-mode="incoming"] .call-actions { padding: 0 22px 6px; }
+  .call-screen .call-btn, .call-screen .call-btn.end { width: 46px; height: 46px; }
+  .call-screen .call-btn.accept, .call-screen[data-mode="incoming"] .call-btn.end { width: 54px; height: 54px; }
+  .call-screen .call-btn::after { display: none; }
+}
+@media (max-height: 300px) {
+  .call-screen .call-avatar-wrap { display: none; }
+  .call-screen .call-name { margin-top: 10px; }
+}

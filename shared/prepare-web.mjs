@@ -122,7 +122,23 @@ const SOUNDS_ROW = '<label class="toggle-row">\n' +
   '          <span class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg></span>\n' +
   '          <span class="tx">Message &amp; Call Sounds</span>\n' +
   '          <span class="switch"><input type="checkbox" id="toggleSounds" checked><span class="track"></span><span class="knob"></span></span>\n' +
-  '        </label>\n        ';
+  '        </label>\n' +
+  '        <div class="toggle-row" id="soundRowMsg" role="button" tabindex="0" style="display:none; cursor:pointer;">\n' +
+  '          <span class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></span>\n' +
+  '          <span class="tx">Notification sound</span>\n' +
+  '          <span class="muted" id="soundValMsg" style="font-size:12px; max-width:46%; text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>\n' +
+  '        </div>\n' +
+  '        <div class="toggle-row" id="soundRowCall" role="button" tabindex="0" style="display:none; cursor:pointer;">\n' +
+  '          <span class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z"/></svg></span>\n' +
+  '          <span class="tx">Call ringtone</span>\n' +
+  '          <span class="muted" id="soundValCall" style="font-size:12px; max-width:46%; text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>\n' +
+  '        </div>\n' +
+  '        <div class="toggle-row" id="batteryRow" role="button" tabindex="0" style="display:none; cursor:pointer;">\n' +
+  '          <span class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></svg></span>\n' +
+  '          <span class="tx">Instant delivery (battery)</span>\n' +
+  '          <span class="muted" id="batteryVal" style="font-size:12px; max-width:46%; text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>\n' +
+  '        </div>\n' +
+  '        ';
 html = replaceAllChecked(html, /<label class="toggle-row">(?:(?!<\/label>)[\s\S])*?id="toggleMuteCalls"/, (m) => SOUNDS_ROW + m, 'index.html: sounds switch in Notifications', { min: 1, max: 1 });
 must(html, /<script[^>]*type="module"[^>]*src="app\.js/i, 'index.html: app.js module script');
 fs.writeFileSync(indexPath, html);

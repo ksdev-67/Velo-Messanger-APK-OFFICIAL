@@ -30,7 +30,10 @@ import java.util.List;
 public final class VeloNotify {
     private VeloNotify() { }
 
-    private static final String[] LEGACY_CHANNELS = { "velo_messages_v3", "velo_calls_v3" };   // Velo 2.0.1 channels (Velo sounds only)
+    /** The Velo 2.0.1 channels. The server still names them in every push, so they are kept (and re-created if missing):
+     *  if the channel for the chosen sound can not be used for any reason, the notification is shown on these instead. */
+    public static final String CH_MESSAGES_V3 = "velo_messages_v3";
+    public static final String CH_CALLS_V3 = "velo_calls_v3";
     public static final String KEY_MSG_SOUND = "msgSound";
     public static final String KEY_CALL_SOUND = "callSound";
 
@@ -135,6 +138,41 @@ public final class VeloNotify {
         return id;
     }
 
+    /** the 2.0.1 channels with Velo's own tones: always present, so a push never lands on a channel that does not exist */
+    @android.annotation.TargetApi(26)
+    private static void ensureLegacyChannels(Context ctx, NotificationManager nm) {
+        try {
+            if (nm.getNotificationChannel(CH_MESSAGES_V3) == null) {
+                NotificationChannel c = new NotificationChannel(CH_MESSAGES_V3, "Messages (Velo tone)", NotificationManager.IMPORTANCE_HIGH);
+                c.setDescription("New chat messages");
+                c.enableVibration(true);
+                c.setVibrationPattern(new long[] { 0, 160, 80, 160 });
+                c.enableLights(true);
+                c.setLightColor(0xFF2F7BFF);
+                c.setShowBadge(true);
+                c.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+                Uri snd = rawUri(ctx, "velo_receive");
+                if (snd != null) c.setSound(snd, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+                nm.createNotificationChannel(c);
+            }
+        } catch (Throwable ignored) { }
+        try {
+            if (nm.getNotificationChannel(CH_CALLS_V3) == null) {
+                NotificationChannel c = new NotificationChannel(CH_CALLS_V3, "Calls (Velo tone)", NotificationManager.IMPORTANCE_HIGH);
+                c.setDescription("Incoming voice and video calls");
+                c.enableVibration(true);
+                c.setVibrationPattern(new long[] { 0, 700, 500, 700, 500, 700, 500, 700, 500 });
+                c.enableLights(true);
+                c.setLightColor(0xFF1FB866);
+                c.setShowBadge(false);
+                c.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+                Uri snd = rawUri(ctx, "velo_ringtone");
+                if (snd != null) c.setSound(snd, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+                nm.createNotificationChannel(c);
+            }
+        } catch (Throwable ignored) { }
+    }
+
     /** deletes Velo channels of the same kind that are not the one in use (they belong to sounds that are no longer chosen) */
     @android.annotation.TargetApi(26)
     private static void dropOtherChannels(NotificationManager nm, boolean call, String keepId) {
@@ -155,9 +193,7 @@ public final class VeloNotify {
         try {
             NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
-            for (String old : LEGACY_CHANNELS) {
-                try { if (nm.getNotificationChannel(old) != null) nm.deleteNotificationChannel(old); } catch (Throwable ignored) { }
-            }
+            ensureLegacyChannels(ctx, nm);
             String m = ensureChannel(ctx, nm, false);
             String c = ensureChannel(ctx, nm, true);
             dropOtherChannels(nm, false, m);
@@ -176,8 +212,12 @@ public final class VeloNotify {
         try {
             NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return null;
-            return ensureChannel(ctx, nm, call);
-        } catch (Throwable t) { return null; }
+            String id = null;
+            try { id = ensureChannel(ctx, nm, call); } catch (Throwable ignored) { }
+            if (id != null && nm.getNotificationChannel(id) != null) return id;
+            ensureLegacyChannels(ctx, nm);
+            return call ? CH_CALLS_V3 : CH_MESSAGES_V3;
+        } catch (Throwable t) { return call ? CH_CALLS_V3 : CH_MESSAGES_V3; }
     }
 
     private static int notifId(String callId) {
@@ -257,8 +297,88 @@ public final class VeloNotify {
         } catch (Throwable t) {
             return false;
         }
+        if (!shownSoon(nm, notifId(callId))) return false;   // the system dropped it: let OneSignal show its own notification
         ringingCallId = callId;
         return true;
+    }
+
+    /** true when the notification with this id is on screen (waits up to about 0.7 s for the system to post it) */
+    private static boolean shownSoon(NotificationManager nm, int id) {
+        if (Build.VERSION.SDK_INT < 23) return true;
+        try {
+            for (int i = 0; i < 14; i++) {
+                for (android.service.notification.StatusBarNotification s : nm.getActiveNotifications()) {
+                    if (s.getId() == id) return true;
+                }
+                try { Thread.sleep(50); } catch (InterruptedException e) { return true; }
+            }
+            return false;
+        } catch (Throwable t) { return true; }
+    }
+
+    // ---- "Notification check" (Settings > Notifications): what the phone does with Velo's pushes
+    public static void note(Context ctx, String what) {
+        try {
+            String t = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new java.util.Date());
+            ctx.getSharedPreferences("velo", Context.MODE_PRIVATE).edit().putString("lastPush", t + " " + what).apply();
+        } catch (Throwable ignored) { }
+    }
+
+    public static String lastNote(Context ctx) {
+        try { return ctx.getSharedPreferences("velo", Context.MODE_PRIVATE).getString("lastPush", ""); } catch (Throwable t) { return ""; }
+    }
+
+    private static String importanceName(int i) {
+        switch (i) {
+            case 0: return "OFF";
+            case 1: return "min";
+            case 2: return "low (no banner)";
+            case 3: return "default";
+            case 4: return "high";
+            default: return "max";
+        }
+    }
+
+    public static String status(Context ctx) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            boolean on = nm == null || nm.areNotificationsEnabled();
+            sb.append(on ? "Notifications: ON in phone settings" : "Notifications: OFF in phone settings (turn them on for Velo)");
+            if (Build.VERSION.SDK_INT >= 26 && nm != null) {
+                String m = messageChannelId(ctx), c = callChannelId(ctx);
+                NotificationChannel mc = m == null ? null : nm.getNotificationChannel(m);
+                NotificationChannel cc = c == null ? null : nm.getNotificationChannel(c);
+                sb.append("\nMessages channel: ").append(mc == null ? "missing" : importanceName(mc.getImportance()));
+                sb.append("\nCalls channel: ").append(cc == null ? "missing" : importanceName(cc.getImportance()));
+            }
+        } catch (Throwable t) { sb.append("(could not read the notification settings)"); }
+        String last = lastNote(ctx);
+        sb.append("\nLast push this phone got: ").append(last.isEmpty() ? "none yet" : last);
+        return sb.toString();
+    }
+
+    /** posts a chat-style test notification through the same channel real messages use */
+    public static String test(Context ctx) {
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return "The phone's notification service is not available.";
+            if (!nm.areNotificationsEnabled()) return "Notifications are OFF for Velo in the phone's settings. Turn them on, then try again.";
+            ensureChannels(ctx);
+            String ch = messageChannelId(ctx);
+            NotificationCompat.Builder b = new NotificationCompat.Builder(ctx, ch == null ? "velo_msg_default" : ch)
+                    .setSmallIcon(R.drawable.ic_stat_velo)
+                    .setColor(0xFF2F7BFF)
+                    .setContentTitle("Velo test")
+                    .setContentText("If you can see this, notifications work.")
+                    .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                    .setAutoCancel(true);
+            nm.notify(8999, b.build());
+            note(ctx, "test notification");
+            return "Test notification sent. Pull down the notification bar to see it.";
+        } catch (Throwable t) { return "The phone refused the notification: " + t; }
     }
 
     /** Stops the ringing notification of this call (or of the current one when callId is empty). */

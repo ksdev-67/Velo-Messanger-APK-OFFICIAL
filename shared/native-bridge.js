@@ -565,6 +565,8 @@
           b.style.display = '';
           bv.textContent = (a.batteryUnrestricted() ? 'On' : 'Tap to allow') + '  \u203A';
         }
+        var nr = document.getElementById('notifyRow'), nv = document.getElementById('notifyVal');
+        if (nr && nv && a.notifyStatus) { nr.style.display = ''; nv.textContent = 'Tap to test  \u203A'; }
       } catch (e) { warn('settings rows', e); }
     }
     function act(id) {
@@ -574,16 +576,20 @@
         if (id === 'soundRowMsg') a.chooseSound('msg');
         else if (id === 'soundRowCall') a.chooseSound('call');
         else if (id === 'batteryRow') a.openBatterySettings();
+        else if (id === 'notifyRow') {
+          var res = a.testNotification ? a.testNotification() : '';
+          alert(res + '\n\n' + a.notifyStatus());
+        }
       } catch (e) { warn('settings row', e); }
     }
     window.veloSoundChanged = paint;
     document.addEventListener('click', function (ev) {
-      var t = ev.target && ev.target.closest ? ev.target.closest('#soundRowMsg,#soundRowCall,#batteryRow') : null;
+      var t = ev.target && ev.target.closest ? ev.target.closest('#soundRowMsg,#soundRowCall,#batteryRow,#notifyRow') : null;
       if (t) act(t.id);
     }, true);
     document.addEventListener('keydown', function (ev) {
       if (ev.key !== 'Enter' && ev.key !== ' ') return;
-      var t = ev.target && ev.target.closest ? ev.target.closest('#soundRowMsg,#soundRowCall,#batteryRow') : null;
+      var t = ev.target && ev.target.closest ? ev.target.closest('#soundRowMsg,#soundRowCall,#batteryRow,#notifyRow') : null;
       if (t) { ev.preventDefault(); act(t.id); }
     }, true);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) paint(); });   // coming back from the battery question

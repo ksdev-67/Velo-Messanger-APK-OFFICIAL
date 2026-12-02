@@ -138,6 +138,11 @@ const SOUNDS_ROW = '<label class="toggle-row">\n' +
   '          <span class="tx">Instant delivery (battery)</span>\n' +
   '          <span class="muted" id="batteryVal" style="font-size:12px; max-width:46%; text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>\n' +
   '        </div>\n' +
+  '        <div class="toggle-row" id="notifyRow" role="button" tabindex="0" style="display:none; cursor:pointer;">\n' +
+  '          <span class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.1V12a10 10 0 1 1-5.9-9.1"/><path d="m22 4-10 10-3-3"/></svg></span>\n' +
+  '          <span class="tx">Notification check</span>\n' +
+  '          <span class="muted" id="notifyVal" style="font-size:12px; max-width:46%; text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>\n' +
+  '        </div>\n' +
   '        ';
 html = replaceAllChecked(html, /<label class="toggle-row">(?:(?!<\/label>)[\s\S])*?id="toggleMuteCalls"/, (m) => SOUNDS_ROW + m, 'index.html: sounds switch in Notifications', { min: 1, max: 1 });
 must(html, /<script[^>]*type="module"[^>]*src="app\.js/i, 'index.html: app.js module script');

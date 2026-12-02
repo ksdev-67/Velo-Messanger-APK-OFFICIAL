@@ -27,7 +27,10 @@ public class VeloNotificationExtension implements INotificationServiceExtension 
             JSONObject d = n.getAdditionalData();
             String type = d == null ? "" : d.optString("type", "");
             if (!"call".equals(type)) {
-                if ("msg".equals(type)) useMessageChannel(ctx, n);   // chat message: normal display, on the right channel
+                if ("msg".equals(type)) {
+                    VeloNotify.note(ctx, "message");
+                    useMessageChannel(ctx, n);   // chat message: normal display, on the right channel
+                }
                 return;
             }
 
@@ -43,6 +46,7 @@ public class VeloNotificationExtension implements INotificationServiceExtension 
             if (name.isEmpty() && body.endsWith(" is calling you")) name = body.substring(0, body.length() - " is calling you".length());
             String kind = d.optString("kind", title.toLowerCase().contains("video") ? "video" : "voice");
 
+            VeloNotify.note(ctx, "call from " + name);
             if (VeloNotify.foreground) {                             // the app is on screen: the page rings by itself
                 try {
                     JSONObject o = new JSONObject();
@@ -54,7 +58,7 @@ public class VeloNotificationExtension implements INotificationServiceExtension 
                 return;
             }
             if (VeloNotify.showCall(ctx, callId, name, kind)) event.preventDefault(true);   // we drew it ourselves
-            // otherwise OneSignal shows its normal notification
+            else VeloNotify.note(ctx, "call (shown by OneSignal)");                          // otherwise OneSignal shows its normal notification
         } catch (Throwable ignored) {
             // any problem: OneSignal shows the normal notification
         }

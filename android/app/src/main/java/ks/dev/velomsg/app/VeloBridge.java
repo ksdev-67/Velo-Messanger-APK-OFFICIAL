@@ -102,6 +102,14 @@ public class VeloBridge {
     @JavascriptInterface
     public String soundLabel(String kind) { return VeloNotify.soundLabel(act, "call".equals(kind)); }
 
+    /** Settings > Notifications > "Notification check": what the phone does with Velo's notifications */
+    @JavascriptInterface
+    public String notifyStatus() { return VeloNotify.status(act); }
+
+    /** shows a test notification through the same channel real messages use; returns a sentence about the result */
+    @JavascriptInterface
+    public String testNotification() { return VeloNotify.test(act); }
+
     /** Opens the "choose a sound" list: Phone default / Velo / Choose from phone. */
     @JavascriptInterface
     public void chooseSound(final String kind) {

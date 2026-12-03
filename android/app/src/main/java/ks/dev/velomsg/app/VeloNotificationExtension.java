@@ -35,11 +35,8 @@ public class VeloNotificationExtension implements INotificationServiceExtension 
             }
 
             String callId = d.optString("callId", "");
-            long sent = n.getSentTime();
-            if (sent > 0 && System.currentTimeMillis() - sent > 60000L) {   // a call push that arrived late: nobody is ringing any more
-                event.preventDefault(true);
-                return;
-            }
+            // (no "arrived too late" check here: OneSignal's getSentTime() is in SECONDS, and the push service itself
+            //  already drops a call push after its 45 second time-to-live, so a late one never reaches the phone)
             String title = n.getTitle() == null ? "" : n.getTitle();
             String body = n.getBody() == null ? "" : n.getBody();
             String name = d.optString("fromName", "");
@@ -54,10 +51,11 @@ public class VeloNotificationExtension implements INotificationServiceExtension 
                     o.put("t", System.currentTimeMillis());
                     VeloNotify.pendingCall = o.toString();
                 } catch (Throwable ignored) { }
+                VeloNotify.note(ctx, "call: app is open, the page rings");
                 event.preventDefault(true);
                 return;
             }
-            if (VeloNotify.showCall(ctx, callId, name, kind)) event.preventDefault(true);   // we drew it ourselves
+            if (VeloNotify.showCall(ctx, callId, name, kind)) { VeloNotify.note(ctx, "call: ringing notification shown"); event.preventDefault(true); }   // we drew it ourselves
             else VeloNotify.note(ctx, "call (shown by OneSignal)");                          // otherwise OneSignal shows its normal notification
         } catch (Throwable ignored) {
             // any problem: OneSignal shows the normal notification

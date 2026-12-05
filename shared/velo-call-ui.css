@@ -133,3 +133,22 @@
   .call-screen .call-avatar-wrap { display: none; }
   .call-screen .call-name { margin-top: 10px; }
 }
+
+/* ---------------------------------------------------------------------------------------------
+   The friend's camera is off: their avatar and name stay in the middle with a "Camera off" icon.
+   (The WebView's own grey "play" circle never shows: no controls, an empty poster - see app.js patch.)
+   ------------------------------------------------------------------------------------------- */
+.call-screen.peer-cam-off .call-remote { opacity: 0; pointer-events: none; }
+.call-camoff {
+  display: none; margin-top: 12px; align-items: center; gap: 8px; padding: 6px 15px 6px 12px; border-radius: 99px;
+  background: rgba(255,255,255,.12); color: rgba(255,255,255,.9); font-size: 13px; font-weight: 600; letter-spacing: .2px;
+}
+.call-screen.peer-cam-off .call-camoff { display: flex; }
+.call-camoff svg { flex: 0 0 auto; }
+.call-nameline b { font-size: 20px; }
+.call-screen video::-webkit-media-controls,
+.call-screen video::-webkit-media-controls-overlay-play-button,
+.call-screen video::-webkit-media-controls-start-playback-button { display: none !important; -webkit-appearance: none; }
+@media (max-height: 640px) { .call-camoff { margin-top: 6px; padding: 3px 11px 3px 9px; font-size: 12px; } }
+@media (max-height: 460px) { .call-camoff { margin-top: 4px; font-size: 11.5px; } .call-camoff svg { width: 15px; height: 15px; } }
+@media (max-height: 300px) { .call-camoff { display: none !important; } }

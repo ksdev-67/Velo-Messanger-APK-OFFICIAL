@@ -599,3 +599,15 @@
 
   log('ready (Android native bridge)');
 })();
+
+
+/* Professional-app feel: no text selection, no long-press call-out outside typing fields (see velo-native.css, section 9). */
+(function () {
+  function typing(el) {
+    var t = el && el.nodeType === 3 ? el.parentElement : el;
+    return !!(t && t.closest && t.closest('input,textarea,[contenteditable="true"],[contenteditable=""]'));
+  }
+  document.addEventListener('contextmenu', function (e) { if (!typing(e.target)) e.preventDefault(); }, true);
+  document.addEventListener('selectstart', function (e) { if (!typing(e.target)) e.preventDefault(); }, true);
+  document.addEventListener('dragstart', function (e) { if (!typing(e.target)) e.preventDefault(); }, true);
+})();

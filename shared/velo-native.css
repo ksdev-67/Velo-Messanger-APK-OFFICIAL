@@ -62,3 +62,11 @@ html.velo-warm.velo-light #splash { background: #f3f5fb !important; }
 html.velo-warm #splash > * { display: none !important; }
 html.velo-warm #splash.out { transition: none !important; opacity: 0 !important; transform: none !important; visibility: hidden !important; }
 html.velo-warm .skeleton-row { display: none !important; }
+
+/* 9. Professional-app feel: nothing is selected or highlighted when you press and hold, no copy / share
+      call-out, no grey tap flash, no dragging of pictures or links.  Typing fields still behave normally. ---- */
+html, body, body * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+input, textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="true"] * { -webkit-user-select: text; user-select: text; }
+img, svg, a, video { -webkit-user-drag: none; user-drag: none; }
+::selection { background: transparent; }
+input::selection, textarea::selection, [contenteditable="true"]::selection { background: rgba(47,123,255,.35); }

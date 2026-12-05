@@ -354,8 +354,63 @@ js = replaceLiteral(js, '  callSt.accepted = true;\n  ringStop();',
   "  callSt.accepted = true;\n  try { window.VeloAndroid && window.VeloAndroid.cancelCall(String(callSt.id || '')); } catch (e) { /* ignore */ }   // stop the notification ringing\n  ringStop();",
   'app.js: answering stops the notification ring');
 js = replaceLiteral(js, 'function finishCall() {\n  clearInterval(callSt.timer);',
-  "function finishCall() {\n  try { if (window.VeloAndroid) { window.VeloAndroid.cancelCall(String(callSt.id || '')); window.VeloAndroid.callEnded(); } } catch (e) { /* ignore */ }\n  clearInterval(callSt.timer);",
+  "function finishCall() {\n  callSt.remoteVideoTrack = null;\n  try { if (window.VeloAndroid) { window.VeloAndroid.cancelCall(String(callSt.id || '')); window.VeloAndroid.callEnded(); } } catch (e) { /* ignore */ }\n  clearInterval(callSt.timer);",
   'app.js: call finished -> stop notification, leave the lock screen');
+
+// ---- friend's camera off: avatar + name + "Camera off" icon instead of the WebView's grey "play" circle ----
+const CALL_CAM_FIX = `const VELO_NO_POSTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+function veloQuietVideo(v) {
+  // the phone's WebView draws a big grey "play" circle on a video that has no picture yet: give it an empty poster and no controls
+  try { v.setAttribute('poster', VELO_NO_POSTER); v.controls = false; v.removeAttribute('controls'); v.disablePictureInPicture = true; v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', ''); v.style.background = 'transparent'; } catch (e) { /* ignore */ }
+}
+function veloRemoteCamMuted() {
+  try {
+    const vt = callSt.remoteVideoTrack; if (vt && vt.isMuted) return true;
+    const room = callSt.room;
+    if (room && room.remoteParticipants) {
+      for (const p of room.remoteParticipants.values()) {
+        const pubs = p.trackPublications || p.tracks; if (!pubs) continue;
+        for (const pub of pubs.values()) { if (pub.kind === 'video' && pub.isMuted) return true; }
+      }
+    }
+  } catch (e) { /* ignore */ }
+  return false;
+}
+function veloCamOffBadge() {
+  if (document.getElementById('callCamOff')) return;
+  const c = document.getElementById('callCenter'); if (!c) return;
+  const b = document.createElement('div'); b.id = 'callCamOff'; b.className = 'call-camoff';
+  b.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.66 6H14a2 2 0 0 1 2 2v2.5l5.25-3.06A.5.5 0 0 1 22 7.87v8.2"/><path d="M16 16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2"/><path d="m2 2 20 20"/></svg><span>Camera off</span>';
+  c.appendChild(b);
+}
+function updateCallLayout() {
+  const rem = byId('callRemote');
+  const haveVideo = !!rem.querySelector('video');
+  const camOff = haveVideo && veloRemoteCamMuted();       // the friend turned the camera off
+  const hasRemote = haveVideo && !camOff;                 // pictures are really coming in
+  veloCamOffBadge();
+  rem.querySelectorAll('video').forEach(veloQuietVideo);
+  rem.classList.toggle('hidden', !haveVideo);             // only covered (not hidden) while the camera is off, so the video resumes by itself
+  byId('callScreen').classList.toggle('has-video', hasRemote);
+  byId('callScreen').classList.toggle('peer-cam-off', camOff);
+  byId('callNameLine').classList.toggle('hidden', !(hasRemote && callSt.connected));
+  byId('callLocal').classList.toggle('hidden', !callSt.camOn);
+  veloQuietVideo(byId('callLocal'));
+}`;
+js = replaceLiteral(js, `function updateCallLayout() {
+  const rem = byId('callRemote');
+  const hasRemote = !!rem.querySelector('video');
+  rem.classList.toggle('hidden', !hasRemote);
+  byId('callScreen').classList.toggle('has-video', hasRemote);
+  byId('callNameLine').classList.toggle('hidden', !(hasRemote && callSt.connected));
+  byId('callLocal').classList.toggle('hidden', !callSt.camOn);
+}`, CALL_CAM_FIX, 'app.js: friend camera off -> avatar, name and camera-off icon');
+js = replaceLiteral(js, "const el = track.attach(); el.playsInline = true;\n    byId('callRemote').innerHTML = ''; byId('callRemote').appendChild(el);",
+  "const el = track.attach(); el.playsInline = true; veloQuietVideo(el);\n    callSt.remoteVideoTrack = track;\n    try { if (!track.__veloMuteWatch) { track.__veloMuteWatch = true; track.on('muted', () => updateCallLayout()); track.on('unmuted', () => updateCallLayout()); } } catch (e) { /* ignore */ }\n    byId('callRemote').innerHTML = ''; byId('callRemote').appendChild(el);",
+  'app.js: watch the friend camera on / off');
+js = replaceLiteral(js, "room.on(lk.RoomEvent.TrackUnsubscribed, (track) => { track.detach().forEach(el => el.remove()); updateCallLayout(); });",
+  "room.on(lk.RoomEvent.TrackUnsubscribed, (track) => { track.detach().forEach(el => el.remove()); if (callSt.remoteVideoTrack === track) callSt.remoteVideoTrack = null; updateCallLayout(); });\n  room.on(lk.RoomEvent.TrackMuted, () => updateCallLayout()); room.on(lk.RoomEvent.TrackUnmuted, () => updateCallLayout());",
+  'app.js: room mute / unmute events');
 
 fs.writeFileSync(appPath, js);
 

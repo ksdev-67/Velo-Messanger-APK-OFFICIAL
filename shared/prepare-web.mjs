@@ -88,7 +88,7 @@ function replaceLiteral(text, from, to, label) {
 const nativeCssSrc = path.join(here, 'velo-native.css');
 if (!fs.existsSync(nativeCssSrc)) { console.error('Missing: ' + nativeCssSrc); process.exit(2); }
 fs.copyFileSync(nativeCssSrc, path.join(wwwDir, 'velo-native.css'));
-for (const f of ['velo-sounds.js', 'velo-call-ui.css']) {
+for (const f of ['velo-sounds.js', 'velo-call-ui.css', 'velo-appicon.js']) {
   const src = path.join(here, f);
   if (!fs.existsSync(src)) { console.error('Missing: ' + src); process.exit(2); }
   fs.copyFileSync(src, path.join(wwwDir, f));
@@ -103,7 +103,7 @@ const indexPath = path.join(wwwDir, 'index.html');
 let html = fs.readFileSync(indexPath, 'utf8');
 
 if (!html.includes('native-bridge.js')) {
-  html = replaceAllChecked(html, /<head>/i, '<head>\n<script src="native-bridge.js"></script>\n<script src="velo-sounds.js"></script>', 'index.html: add native-bridge.js', { min: 1, max: 1 });
+  html = replaceAllChecked(html, /<head>/i, '<head>\n<script src="native-bridge.js"></script>\n<script src="velo-sounds.js"></script>\n<script src="velo-appicon.js" defer></script>', 'index.html: add native-bridge.js', { min: 1, max: 1 });
 }
 // the OneSignal WEB sdk cannot run in a WebView; the native plugin takes over (see native-bridge.js)
 html = replaceAllChecked(html, /<script[^>]*OneSignalSDK\.page\.js[^>]*><\/script>[ \t]*\r?\n?/gi, '', 'index.html: remove OneSignal web SDK', { min: 0, max: 2 });
@@ -145,6 +145,13 @@ const SOUNDS_ROW = '<label class="toggle-row">\n' +
   '        </div>\n' +
   '        ';
 html = replaceAllChecked(html, /<label class="toggle-row">(?:(?!<\/label>)[\s\S])*?id="toggleMuteCalls"/, (m) => SOUNDS_ROW + m, 'index.html: sounds switch in Notifications', { min: 1, max: 1 });
+// ---- v2.0.6: Settings > App Icon (the same picker opens when the Velo logo / name is held; see velo-appicon.js)
+const APP_ICON_ROW = '<button class="action-row" id="openAppIconRow" type="button">\n' +
+  '        <span class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg></span>\n' +
+  '        <div class="tx"><div class="t1">App Icon</div><div class="t2">Change the Velo icon on your phone and in the app</div></div>\n' +
+  '        <span class="chev"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></span>\n' +
+  '      </button>\n      ';
+html = replaceLiteral(html, '<button class="action-row" id="logoutBtn" style="margin-top:6px;">', APP_ICON_ROW + '<button class="action-row" id="logoutBtn" style="margin-top:6px;">', 'index.html: Settings > App Icon row');
 must(html, /<script[^>]*type="module"[^>]*src="app\.js/i, 'index.html: app.js module script');
 fs.writeFileSync(indexPath, html);
 

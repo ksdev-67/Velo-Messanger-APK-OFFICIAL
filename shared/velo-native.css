@@ -70,3 +70,33 @@ input, textarea, [contenteditable=""], [contenteditable="true"], [contenteditabl
 img, svg, a, video { -webkit-user-drag: none; user-drag: none; }
 ::selection { background: transparent; }
 input::selection, textarea::selection, [contenteditable="true"]::selection { background: rgba(47,123,255,.35); }
+
+/* 10. App icon picker (hold the Velo logo / name; Settings > App Icon) and the logo it changes ----------------- */
+.vi-press { transform: scale(.94); opacity: .85; transition: transform .35s ease, opacity .35s ease; }
+html[data-app-icon] img[data-vi] { transform: none !important; object-fit: contain !important; }
+.vi-card { position: relative; width: min(100%, 360px); }
+.vi-card h3 { padding-right: 36px; margin: 0 0 4px; }
+.vi-x {
+  position: absolute; top: 10px; right: 10px; width: 32px; height: 32px; padding: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+  border: 1px solid var(--line, #1c3268); background: var(--bg-3, #0d1a3d); color: var(--text-2, #9aa6cf);
+}
+.vi-x:active { transform: scale(.9); }
+.vi-sub { margin: 0 0 14px; font-size: 12.5px; line-height: 1.45; color: var(--text-2, #9aa6cf); }
+.vi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; }
+.vi-tile { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 0; background: none; border: 0; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.vi-img { position: relative; width: 88px; height: 88px; border-radius: 22px; padding: 3px; box-sizing: border-box; border: 2px solid transparent; transition: border-color .2s, box-shadow .2s, transform .15s; }
+.vi-img img { width: 100%; height: 100%; display: block; border-radius: 18px; object-fit: contain; pointer-events: none; }
+.vi-tile:active .vi-img { transform: scale(.94); }
+.vi-tile.on .vi-img { border-color: var(--accent-1, #5b9bff); box-shadow: 0 0 0 1px var(--accent-1, #5b9bff), 0 6px 20px -4px var(--accent-1, #5b9bff); }
+.vi-tick {
+  position: absolute; right: -7px; top: -7px; width: 24px; height: 24px; border-radius: 50%; color: #fff;
+  display: none; align-items: center; justify-content: center;
+  background: linear-gradient(135deg, var(--accent-1, #5b9bff), var(--accent-2, #2f5fe0)); border: 2px solid var(--bg-2, #0a1430);
+}
+.vi-tile.on .vi-tick { display: flex; }
+.vi-name { font-size: 12.5px; font-weight: 700; color: var(--text-1, inherit); }
+.vi-status { min-height: 18px; margin-top: 14px; font-size: 12.5px; line-height: 1.4; text-align: center; color: var(--text-2, #9aa6cf); }
+.vi-status.good { color: #34d399; font-weight: 600; }
+.vi-status.bad { color: var(--danger, #ff5c70); font-weight: 600; }
+.vi-hint { margin: 8px 0 0; font-size: 11.5px; text-align: center; color: var(--text-3, #57628a); }

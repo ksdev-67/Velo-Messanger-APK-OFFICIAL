@@ -2,10 +2,12 @@ package ks.dev.velomsg.app;
 
 import android.app.AlertDialog;
 import android.app.NotificationManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
 import android.media.Ringtone;
 import android.media.RingtoneManager;
@@ -265,5 +267,44 @@ public class VeloBridge {
                 } catch (Throwable ignored) { }
             }
         });
+    }
+
+    // ---------------- app icon (the four launcher aliases are added at build time by shared/app-icons.mjs) ----------------
+
+    private ComponentName iconAlias(int n) {
+        return new ComponentName(act.getPackageName(), act.getPackageName() + ".VeloIconAlias" + n);
+    }
+
+    /** 1..4: the icon that is on the phone now (1 = the first one) */
+    @JavascriptInterface
+    public int getAppIcon() {
+        try {
+            PackageManager pm = act.getPackageManager();
+            for (int i = 1; i <= 4; i++) {
+                int st = pm.getComponentEnabledSetting(iconAlias(i));
+                if (st == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                        || (st == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && i == 1)) return i;
+            }
+        } catch (Throwable ignored) { }
+        return 1;
+    }
+
+    /** switches the launcher icon; the new one is switched on first so one is always there */
+    @JavascriptInterface
+    public boolean setAppIcon(int n) {
+        if (n < 1 || n > 4) return false;
+        try {
+            PackageManager pm = act.getPackageManager();
+            pm.setComponentEnabledSetting(iconAlias(n), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
+            for (int i = 1; i <= 4; i++) {
+                if (i != n) pm.setComponentEnabledSetting(iconAlias(i), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+            }
+            try {   // keep the long-press menu of the launcher icon in step (best effort)
+                Class.forName(act.getPackageName() + ".VeloIcons").getMethod("publishShortcuts", Context.class).invoke(null, act);
+            } catch (Throwable ignored) { }
+            return true;
+        } catch (Throwable e) {
+            return false;
+        }
     }
 }

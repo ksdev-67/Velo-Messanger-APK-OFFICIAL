@@ -139,6 +139,11 @@ jobs:
       - name: Sync Capacitor (copies the web app + plugins into the Android project)
         run: npx cap sync android
 
+      - name: Add the changeable app icons (long-press the app icon to switch)
+        run: |
+          npm install --no-save --no-audit --no-fund sharp
+          node shared/app-icons.mjs --app . --sheet shared/icons/messenger-icons.jpg
+
       - name: Show the signing SHA-1 (add this in Firebase)
         run: |
           if [ -n "$VELO_KEYSTORE_PATH" ]; then

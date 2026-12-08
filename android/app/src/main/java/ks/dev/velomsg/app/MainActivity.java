@@ -20,20 +20,23 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        VeloUpdater.applyStaged(this);          // use a downloaded update of the app's screens (before the page loads)
         super.onCreate(savedInstanceState);
+        VeloUpdater.schedule(this);             // look for updates every 12 hours on Wi-Fi
         VeloNotify.ensureChannels(this);
         try {
             WebView web = getBridge().getWebView();
             if (web != null) { veloBridge = new VeloBridge(this); web.addJavascriptInterface(veloBridge, "VeloAndroid"); }
         } catch (Exception ignored) { }
         handleCallIntent(getIntent());
+        VeloIncoming.handle(this, getIntent());     // opened by a Velo link or from the Android share sheet
     }
 
     @Override
     public void onStart() {
         super.onStart();
         // The app is designed in fixed sizes: ignore the phone's "font size" setting so the layout
-        // (for example the one-line "Velo Business" title) looks the same on every phone.
+        // (for example the one-line "Velo Messenger" title) looks the same on every phone.
         try {
             WebView web = getBridge().getWebView();
             if (web != null) {
@@ -43,16 +46,30 @@ public class MainActivity extends BridgeActivity {
         } catch (Exception ignored) { }
     }
 
+    // "in use" heartbeat for the self-update: a downloaded update is only swapped in after 2 minutes of not using the app
+    private final android.os.Handler useBeat = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable useTick = new Runnable() {
+        @Override public void run() {
+            try { VeloUpdater.markUsed(MainActivity.this); } catch (Throwable ignored) { /* never block the app */ }
+            useBeat.postDelayed(this, 20000);
+        }
+    };
+
     @Override
     public void onResume() {
         super.onResume();
         VeloNotify.foreground = true;
+        useBeat.removeCallbacks(useTick);
+        useBeat.post(useTick);
+        VeloUpdater.maybeCheck(this);
         pokePage();
     }
 
     @Override
     public void onPause() {
         VeloNotify.foreground = false;
+        useBeat.removeCallbacks(useTick);
+        try { VeloUpdater.markUsed(this); } catch (Throwable ignored) { /* never block the app */ }
         super.onPause();
     }
 
@@ -68,7 +85,17 @@ public class MainActivity extends BridgeActivity {
         super.onNewIntent(intent);
         setIntent(intent);
         handleCallIntent(intent);
+        VeloIncoming.handle(this, intent);
         pokePage();
+    }
+
+    @Override
+    public void onDestroy() {
+        try {
+            // a backup runs inside the page, so it cannot go on once the app is closed
+            if (VeloBackupService.running) VeloBackupService.end(this, false, "Velo was closed before the backup finished. Open Velo and back up again.");
+        } catch (Throwable ignored) { }
+        super.onDestroy();
     }
 
     /** A call notification (body, full-screen alert, Answer or Decline button) opened the app. */
@@ -111,7 +138,7 @@ public class MainActivity extends BridgeActivity {
             if (web == null) return;
             web.post(new Runnable() {
                 public void run() {
-                    try { web.evaluateJavascript("window.veloCheckNativeCall&&window.veloCheckNativeCall()", null); } catch (Throwable ignored) { }
+                    try { web.evaluateJavascript("window.veloCheckNativeCall&&window.veloCheckNativeCall();window.veloIncoming&&window.veloIncoming()", null); } catch (Throwable ignored) { }
                 }
             });
         } catch (Throwable ignored) { }

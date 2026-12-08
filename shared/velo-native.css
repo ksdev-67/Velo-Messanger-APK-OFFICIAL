@@ -100,3 +100,74 @@ html[data-app-icon] img[data-vi] { transform: none !important; object-fit: conta
 .vi-status.good { color: #34d399; font-weight: 600; }
 .vi-status.bad { color: var(--danger, #ff5c70); font-weight: 600; }
 .vi-hint { margin: 8px 0 0; font-size: 11.5px; text-align: center; color: var(--text-3, #57628a); }
+
+/* 11. App updates (Settings > App Updates): the same look as the Velo Updates site ------------------------------ */
+.modal-wrap.vu-full { padding: 0; align-items: stretch; justify-content: stretch; background: #070d24 !important; backdrop-filter: none; -webkit-backdrop-filter: none; z-index: 60; }
+.vu-full .vu-card { position: relative; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; border: 0; border-radius: 0; box-shadow: none; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  padding: max(18px, env(safe-area-inset-top)) 16px max(28px, env(safe-area-inset-bottom)); background: #070d24 !important; color: #eef1ff; }
+.vu-card .vu-x { position: absolute; top: max(16px, env(safe-area-inset-top)); right: 14px; width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 1px solid #26306b; background: #0e1639; color: #b7c0ff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.vu-card .vu-x:active { transform: scale(.92); }
+.vu-card .vu-title { margin: 8px 48px 2px 2px; padding: 0; font-size: 24px; font-weight: 800; letter-spacing: -.2px; color: #fff !important; text-align: left; }
+.vu-card .vu-sub { margin: 0 2px 16px; font-size: 13.5px; color: #8a92e6; }
+.vu-status { display: flex; align-items: center; gap: 12px; padding: 16px 16px; margin-bottom: 14px; background: #0e1639; border: 1px solid #26306b; border-radius: 20px; font-size: 17px; font-weight: 700; color: #fff; }
+.vu-status small { margin-left: auto; font-size: 13.5px; font-weight: 500; color: #8a92e6; text-align: right; }
+.vu-status .ic { width: 26px; height: 26px; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+.vu-status .ic.spin { border: 3px solid #26306b; border-top-color: #22c55e; animation: vuSpin .8s linear infinite; }
+.vu-status .ic.ok { background: #22c55e; }
+.vu-status .ic.no { background: #ef4444; color: #fff; font-size: 15px; font-weight: 800; }
+.vu-status.bad { border-color: #7f2a3a; }
+@keyframes vuSpin { to { transform: rotate(360deg); } }
+.vu-app { padding: 18px 16px 16px; margin-bottom: 14px; background: #0e1639; border: 1px solid #26306b; border-radius: 20px; }
+.vu-app h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 4px; font-size: 20px; font-weight: 800; color: #fff; }
+.vu-badge { padding: 3px 12px; border-radius: 999px; font-size: 13px; font-weight: 700; color: #052e16; background: #22e05a; }
+.vu-meta { margin-bottom: 2px; font-size: 13.5px; color: #8a92e6; }
+.vu-tl { display: flex; overflow-x: auto; padding: 50px 0 10px; margin: 0 -4px; scrollbar-width: none; }
+.vu-tl::-webkit-scrollbar { display: none; }
+.vu-pt { position: relative; flex: 1 0 62px; padding: 0; border: 0; background: none; text-align: center; font: inherit; color: #8a92e6; cursor: pointer; }
+.vu-pt::before { content: ''; position: absolute; top: 8px; left: 0; right: 0; height: 2px; background: #3f66f0; opacity: .8; }
+.vu-pt:first-child::before { left: 50%; }
+.vu-pt:last-child::before { right: 50%; }
+.vu-pt:only-child::before { display: none; }
+.vu-dot { position: relative; z-index: 1; display: block; width: 16px; height: 16px; margin: 0 auto 10px; border-radius: 50%; background: #a3aef8; transition: transform .15s; }
+.vu-pt .l { display: block; font-size: 13.5px; font-weight: 500; color: #8a92e6; }
+.vu-pt.sel .vu-dot { box-shadow: 0 0 0 4px rgba(163,174,248,.28); }
+.vu-pt.sel .l { color: #fff; font-weight: 700; }
+.vu-pt.latest .vu-dot { width: 18px; height: 18px; margin-top: -1px; background: #0a84ff; box-shadow: 0 0 0 4px rgba(10,132,255,.22), 0 0 16px rgba(10,132,255,.85); }
+.vu-pt.latest .l { color: #fff; font-weight: 800; }
+.vu-pt.me .vu-dot i { position: absolute; right: -6px; top: -6px; width: 10px; height: 10px; border-radius: 50%; background: #22c55e; border: 2px solid #0e1639; }
+.vu-tip { position: absolute; right: 0; top: -48px; padding: 5px 13px; border-radius: 999px; white-space: nowrap; font-size: 13.5px; font-weight: 700; color: #d9e8ff; background: #0a2a66; border: 1.5px solid #1e6df0; }
+.vu-tail { position: absolute; left: 50%; top: -25px; width: 9px; height: 9px; margin-left: -5px; transform: rotate(45deg); background: #0a2a66; border-right: 1.5px solid #1e6df0; border-bottom: 1.5px solid #1e6df0; }
+.vu-det { margin-top: 8px; padding-top: 14px; border-top: 1px solid #26306b; }
+.vu-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-bottom: 8px; font-size: 14.5px; color: #8a92e6; }
+.vu-row b { color: #fff; font-weight: 700; }
+.vu-pill { padding: 2px 11px; border-radius: 999px; font-size: 13px; font-weight: 700; }
+.vu-pill.live { color: #34d399; background: rgba(34,197,94,.15); }
+.vu-pill.me { color: #7ab8ff; background: rgba(10,132,255,.17); }
+.vu-pill.wait { color: #fbbf24; background: rgba(245,158,11,.17); }
+.vu-card .vu-md h4 { margin: 12px 0 4px; font-size: 18px; font-weight: 800; color: #fff; }
+.vu-md p { margin: 4px 0; font-size: 15px; line-height: 1.5; color: #eef1ff; }
+.vu-md ul { margin: 4px 0 4px 20px; padding: 0; font-size: 15px; line-height: 1.5; }
+.vu-md code { padding: 1px 6px; border-radius: 7px; font-size: 13px; background: #1a2350; }
+.vu-dim { font-size: 13.5px; color: #8a92e6 !important; }
+.vu-files { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; font-size: 15px; font-weight: 700; color: #fff; }
+.vu-files code { padding: 5px 11px; border-radius: 10px; font: 500 13px ui-monospace, Menlo, Consolas, monospace; color: #dfe5ff; background: #1a2350; }
+.vu-note { min-height: 4px; margin: 2px 4px 10px; font-size: 13.5px; line-height: 1.55; text-align: center; color: #8a92e6; }
+.vu-note b { color: #fff; }
+.vu-re { display: block; margin: 4px auto 14px; padding: 10px 28px; border-radius: 999px; border: 1.5px solid #34428f; background: none; font-size: 15px; font-weight: 600; color: #7b9bff; cursor: pointer; }
+.vu-re:disabled { opacity: .5; }
+.vu-foot { margin: 0 6px; font-size: 12.5px; line-height: 1.55; text-align: center; color: #8a92e6; }
+
+/* 12. "Share to Velo" chat picker ------------------------------------------------------------------------------------------------ */
+.vsh-wrap { align-items: flex-end !important; justify-content: center !important; z-index: 70; }
+.vsh-card { position: relative; width: 100%; max-width: 520px; max-height: 82%; display: flex; flex-direction: column; margin: 0; padding: 18px 16px max(16px, env(safe-area-inset-bottom)); border-radius: 22px 22px 0 0; overflow: hidden; }
+.vsh-x { position: absolute; top: 14px; right: 14px; width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 0; background: rgba(127,127,127,.18); color: inherit; display: flex; align-items: center; justify-content: center; }
+.vsh-title { font-size: 19px; font-weight: 800; margin-right: 44px; }
+.vsh-what { margin: 2px 0 10px; font-size: 13.5px; opacity: .65; }
+.vsh-search { width: 100%; margin-bottom: 8px; padding: 11px 14px; border-radius: 14px; border: 1px solid rgba(127,127,127,.28); background: transparent; color: inherit; font-size: 15px; }
+.vsh-list { overflow-y: auto; -webkit-overflow-scrolling: touch; margin: 0 -6px; }
+.vsh-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 6px; border: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: 12px; }
+.vsh-row:active { background: rgba(127,127,127,.16); }
+.vsh-av { width: 40px; height: 40px; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 800; background: rgba(10,132,255,.18); color: #3b8dff; }
+.vsh-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15.5px; font-weight: 600; }
+.vsh-sub { font-size: 12.5px; opacity: .55; }
+.vsh-empty { padding: 22px 8px; text-align: center; opacity: .6; font-size: 14px; }

@@ -25,6 +25,14 @@ public class VeloBridge {
 
     public VeloBridge(MainActivity act) { this.act = act; }
 
+    /** a Velo link or "Share to Velo" that opened the app, once ("" = none): see VeloIncoming */
+    @JavascriptInterface
+    public String takeIncoming() { return VeloIncoming.take(); }
+
+    /** one of the shared files as JSON with base64 data (see VeloIncoming.file) */
+    @JavascriptInterface
+    public String incomingFile(int index) { return VeloIncoming.file(act, index); }
+
     /** JSON of a call the user opened / answered / declined from a notification, once ("" = none). */
     @JavascriptInterface
     public String takePendingCall() {
@@ -307,4 +315,62 @@ public class VeloBridge {
             return false;
         }
     }
+
+    // ---------------- device backup (VeloBackup writes the files, VeloBackupService shows the notification) ----------------
+
+    /** "ok" when the folder can be made at the top of the phone storage, else "need-all-files" / "need-permission". */
+    @JavascriptInterface
+    public String storageState() { return VeloBackup.state(act); }
+
+    /** Opens the "All files access" page for this app (older phones: the storage permission pop-up). */
+    @JavascriptInterface
+    public void requestStorage() {
+        act.runOnUiThread(new Runnable() { public void run() { VeloBackup.requestAccess(act); } });
+    }
+
+    /** Makes BackUPs/Chats. JSON: {"ok":true,"path":...,"where":"storage"|"documents"} or {"ok":false,"error":...}. */
+    @JavascriptInterface
+    public String backupBegin(boolean allowDocuments) { return VeloBackup.begin(act, allowDocuments); }
+
+    /** Starts the background service and its progress notification. */
+    @JavascriptInterface
+    public void backupServiceStart(final String title) {
+        act.runOnUiThread(new Runnable() {
+            public void run() { VeloBackup.askNotifications(act); VeloBackupService.begin(act, title); }
+        });
+    }
+
+    @JavascriptInterface
+    public String backupWrite(String rel, String text, boolean append) { return VeloBackup.writeText(rel, text, append); }
+
+    @JavascriptInterface
+    public String backupWriteB64(String rel, String b64, boolean append) { return VeloBackup.writeBase64(rel, b64, append); }
+
+    @JavascriptInterface
+    public void backupProgress(int pct, String detail) { VeloBackupService.progress(act, pct, detail); }
+
+    @JavascriptInterface
+    public void backupEnd(boolean ok, String detail) { VeloBackupService.end(act, ok, detail); }
+
+    /** true once the person tapped Cancel in the notification */
+    @JavascriptInterface
+    public boolean backupCancelled() { return VeloBackupService.cancelled; }
+
+    // ---------------- self-update of the app's screens (VeloUpdater / VeloOta) ----------------
+
+    /** JSON: {apk, version, active, ready, last, result, checking, bad[]} */
+    @JavascriptInterface
+    public String updateStatus() { return VeloUpdater.statusJson(act); }
+
+    /** "Check now" in Settings: looks right away (also on mobile data) */
+    @JavascriptInterface
+    public boolean updateCheckNow() { return VeloUpdater.checkAsync(act, true); }
+
+    /** the page calls this once it has started properly: an update that was being tried is now trusted */
+    @JavascriptInterface
+    public void otaBooted() { VeloUpdater.booted(act); }
+
+    /** the version of the screens that are running, e.g. "4.0.1" */
+    @JavascriptInterface
+    public String getWebVersion() { return VeloUpdater.webVersion(act); }
 }

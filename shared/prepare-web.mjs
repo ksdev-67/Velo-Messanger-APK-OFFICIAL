@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-/* =============================================================================
-   prepare-web.mjs  —  turns an app's website folder (<app>/web) into the folder the
+/* ======================================================================   prepare-web.mjs  —  turns an app's website folder (<app>/web) into the folder the
    Android app loads (<app>/www).
 
    Usage (from the repo root or from inside an app folder):
@@ -88,10 +87,18 @@ function replaceLiteral(text, from, to, label) {
 const nativeCssSrc = path.join(here, 'velo-native.css');
 if (!fs.existsSync(nativeCssSrc)) { console.error('Missing: ' + nativeCssSrc); process.exit(2); }
 fs.copyFileSync(nativeCssSrc, path.join(wwwDir, 'velo-native.css'));
-for (const f of ['velo-sounds.js', 'velo-call-ui.css', 'velo-appicon.js']) {
+for (const f of ['velo-sounds.js', 'velo-call-ui.css', 'velo-appicon.js', 'velo-ui4.css', 'velo-popups.js', 'velo-updater.js', 'velo-morph.js']) {
   const src = path.join(here, f);
   if (!fs.existsSync(src)) { console.error('Missing: ' + src); process.exit(2); }
   fs.copyFileSync(src, path.join(wwwDir, f));
+}
+// libraries that used to come from the internet at every start are shipped inside the app (instant, works offline)
+const vendorDst = path.join(wwwDir, 'vendor');
+fs.mkdirSync(vendorDst, { recursive: true });
+for (const f of ['firebase-10.13.2.js', 'jszip-3.10.1.min.js']) {
+  const src = path.join(here, 'vendor', f);
+  if (!fs.existsSync(src)) { console.error('Missing: ' + src); process.exit(2); }
+  fs.copyFileSync(src, path.join(vendorDst, f));
 }
 const soundsSrc = path.join(here, 'sounds');
 const soundsDst = path.join(wwwDir, 'sounds');
@@ -103,16 +110,16 @@ const indexPath = path.join(wwwDir, 'index.html');
 let html = fs.readFileSync(indexPath, 'utf8');
 
 if (!html.includes('native-bridge.js')) {
-  html = replaceAllChecked(html, /<head>/i, '<head>\n<script src="native-bridge.js"></script>\n<script src="velo-sounds.js"></script>\n<script src="velo-appicon.js" defer></script>', 'index.html: add native-bridge.js', { min: 1, max: 1 });
+  html = replaceAllChecked(html, /<head>/i, '<head>\n<script src="native-bridge.js"></script>\n<script src="velo-sounds.js"></script>\n<script src="velo-appicon.js" defer></script>\n<script src="velo-popups.js" defer></script>\n<script src="velo-updater.js" defer></script>\n<script src="velo-morph.js"></script>', 'index.html: add native-bridge.js', { min: 1, max: 1 });
 }
 // the OneSignal WEB sdk cannot run in a WebView; the native plugin takes over (see native-bridge.js)
 html = replaceAllChecked(html, /<script[^>]*OneSignalSDK\.page\.js[^>]*><\/script>[ \t]*\r?\n?/gi, '', 'index.html: remove OneSignal web SDK', { min: 0, max: 2 });
 // phone-only layout: fill the WebView, no desktop frame, no --vh measuring (see velo-native.css above)
-html = replaceAllChecked(html, /(<link[^>]*href="style\.css"[^>]*>)/gi, '$1\n<link rel="stylesheet" href="velo-native.css">\n<link rel="stylesheet" href="velo-call-ui.css">', 'index.html: add velo-native.css', { min: 1, max: 1 });
+html = replaceAllChecked(html, /(<link[^>]*href="style\.css"[^>]*>)/gi, '$1\n<link rel="stylesheet" href="velo-native.css">\n<link rel="stylesheet" href="velo-call-ui.css">\n<link rel="stylesheet" href="velo-ui4.css">', 'index.html: add velo-native.css', { min: 1, max: 1 });
 // with viewport-fit=cover the page would draw under the status bar; Capacitor then pads it correctly without it
 html = replaceAllChecked(html, /,\s*viewport-fit=cover/gi, '', 'index.html: drop viewport-fit=cover', { min: 0, max: 2 });
 // ---- v2.0: version label, call screen labels, "Sounds" switch
-html = replaceLiteral(html, '<div class="about-ver">Version 1.0</div>', '<div class="about-ver">Version 2.0</div>', 'index.html: About shows Version 2.0');
+html = replaceLiteral(html, '<div class="about-ver">Version 1.0</div>', '<div class="about-ver">Version 4.0.0</div>', 'index.html: About shows Version 4.0.0');
 html = replaceLiteral(html, '<div class="pulse-ring"></div><div class="pulse-ring d2"></div>', '<div class="pulse-ring"></div><div class="pulse-ring d2"></div><div class="pulse-ring d3"></div>', 'index.html: third call ripple');
 html = replaceLiteral(html, 'id="callMuteBtn" aria-label="Mute"', 'id="callMuteBtn" aria-label="Mute" data-label="Mute"', 'index.html: call button label (mute)');
 html = replaceLiteral(html, 'id="callCamBtn" aria-label="Camera"', 'id="callCamBtn" aria-label="Camera" data-label="Camera"', 'index.html: call button label (camera)');
@@ -145,23 +152,64 @@ const SOUNDS_ROW = '<label class="toggle-row">\n' +
   '        </div>\n' +
   '        ';
 html = replaceAllChecked(html, /<label class="toggle-row">(?:(?!<\/label>)[\s\S])*?id="toggleMuteCalls"/, (m) => SOUNDS_ROW + m, 'index.html: sounds switch in Notifications', { min: 1, max: 1 });
-// ---- v2.0.6: Settings > App Icon (the same picker opens when the Velo logo / name is held; see velo-appicon.js)
-const APP_ICON_ROW = '<button class="action-row" id="openAppIconRow" type="button">\n' +
-  '        <span class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg></span>\n' +
-  '        <div class="tx"><div class="t1">App Icon</div><div class="t2">Change the Velo icon on your phone and in the app</div></div>\n' +
+// ---- v4.0: Settings > App Updates (the app updates its own screens: see velo-updater.js / VeloOta.java)
+const APP_UPDATES_ROW = '<button class="action-row" id="openUpdatesRow" type="button">\n' +
+  '        <span class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg></span>\n' +
+  '        <div class="tx"><div class="t1">App Updates</div><div class="t2" id="vuRowSub">The app keeps itself up to date</div></div>\n' +
   '        <span class="chev"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></span>\n' +
   '      </button>\n      ';
-html = replaceLiteral(html, '<button class="action-row" id="logoutBtn" style="margin-top:6px;">', APP_ICON_ROW + '<button class="action-row" id="logoutBtn" style="margin-top:6px;">', 'index.html: Settings > App Icon row');
+const MY_LINK_ROW = '<button class="action-row" id="shareMyLinkRow" type="button">\n' +
+  '        <span class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11.5 4.43"/><path d="M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 0 0 7.07 7.07l1.33-1.33"/></svg></span>\n' +
+  '        <div class="tx"><div class="t1">My Velo Link</div><div class="t2">Copy and share a link that opens a chat with you</div></div>\n' +
+  '        <span class="chev"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></span>\n' +
+  '      </button>\n      ';
+html = replaceLiteral(html, '<button class="action-row" id="logoutBtn" style="margin-top:6px;">', MY_LINK_ROW + APP_UPDATES_ROW + '<button class="action-row" id="logoutBtn" style="margin-top:6px;">', 'index.html: Settings > My Velo Link + App Updates rows');
+// (the app icon picker has no Settings row: it is a hidden feature, opened by holding the Velo logo / name - see velo-appicon.js)
+// ---- v4.0: "Back Up To" switches (phone / Google Drive), the old download row goes away
+const VB_ROW = (id, title, sub, icon) => '<label class="toggle-row">\n' +
+  '          <span class="ic">' + icon + '</span>\n' +
+  '          <span class="tx">' + title + '<small>' + sub + '</small></span>\n' +
+  '          <span class="switch"><input type="checkbox" id="' + id + '"><span class="track"></span><span class="knob"></span></span>\n' +
+  '        </label>\n      ';
+const VB_ICON_PHONE = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg>';
+const VB_ICON_CLOUD = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 8.5a4 4 0 0 1-.5 7.97Z"/></svg>';
+const VB_ICON_BOTH = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="9" height="15" rx="2.5"/><path d="M5.5 18h2"/><path d="M14 17.5a3.6 3.6 0 0 1-.4-7.2A5 5 0 0 1 23 11a3.3 3.3 0 0 1-.6 6.5Z"/></svg>';
+html = replaceLiteral(html, '<div class="bk-note">',
+  '<div class="section-label">Back Up To</div>\n      <div class="vb-dest" id="vbDest">\n      ' +
+  VB_ROW('toggleDestBoth', 'Back Up To Device &amp; Google Drive', 'A copy on this phone and one in your Google Drive', VB_ICON_BOTH) +
+  VB_ROW('toggleDestDrive', 'Back Up To Google Drive Only', 'Only in your own Google Drive', VB_ICON_CLOUD) +
+  VB_ROW('toggleDestDevice', 'Back Up To Device Only', 'Only on this phone, in readable folders', VB_ICON_PHONE) +
+  '</div>\n      <div class="bk-note" id="vbNote">', 'index.html: Back Up To switches');
+html = replaceLiteral(html, '<button class="action-row" id="backupFileBtn" type="button">', '<button class="action-row hidden" id="backupFileBtn" type="button">', 'index.html: hide the download-a-copy row (the phone backup replaces it)');
 must(html, /<script[^>]*type="module"[^>]*src="app\.js/i, 'index.html: app.js module script');
+html = replaceLiteral(html, '<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>', '<script src="vendor/jszip-3.10.1.min.js" defer></script>', 'index.html: JSZip from inside the app');
 fs.writeFileSync(indexPath, html);
 
 // ---------------------------------------------------------------- app.js
 const appPath = path.join(wwwDir, 'app.js');
 let js = fs.readFileSync(appPath, 'utf8');
+// the page is up and the sign-in state is known: the self-update may now trust this version (velo-updater.js reads the flag)
+js = replaceLiteral(js, 'if (!authReady) { authReady = true; hideSplash(); }', 'if (!authReady) { authReady = true; window.__veloBooted = true; hideSplash(); }', 'app.js: boot flag for the self-update');
+
+// ---- 4.0.0: messages never flash or "disappear then send": the open chat is updated in place, not redrawn
+js = replaceLiteral(js, "  body.innerHTML = html;\n  if (forceScroll || wasNearBottom) body.scrollTop = body.scrollHeight;", "  if (window.veloMorph) window.veloMorph(body, html); else body.innerHTML = html;\n  if (forceScroll || wasNearBottom) body.scrollTop = body.scrollHeight;", 'app.js: update the thread in place');
+js = replaceLiteral(js, "  $$('#threadBody .bubble-row[data-msg]').forEach(row => {\n    bindLongPress(", "  $$('#threadBody .bubble-row[data-msg]').filter(veloOnce('lp')).forEach(row => {\n    bindLongPress(", 'app.js: long-press binds once');
+js = replaceLiteral(js, "  $$('#threadBody .rx').forEach(chip =>", "  $$('#threadBody .rx').filter(veloOnce('rx')).forEach(chip =>", 'app.js: reaction chips bind once');
+js = replaceLiteral(js, "  $$('#threadBody .poll-opt').forEach(btn =>", "  $$('#threadBody .poll-opt').filter(veloOnce('po')).forEach(btn =>", 'app.js: poll options bind once');
+js = replaceLiteral(js, "  if (lock) lock.addEventListener('click', () => toast('Velo uses end-to-end", "  if (lock && veloOnce('e2e')(lock)) lock.addEventListener('click', () => toast('Velo uses end-to-end", 'app.js: lock notice binds once');
+js = replaceLiteral(js, "  $$('#threadBody .bubble-row[data-msg]').forEach(bindSwipeReply);", "  $$('#threadBody .bubble-row[data-msg]').filter(veloOnce('sw')).forEach(bindSwipeReply);", 'app.js: swipe-to-reply binds once');
+js = replaceLiteral(js, "  $$('#threadBody .quote').forEach(q =>", "  $$('#threadBody .quote').filter(veloOnce('qt')).forEach(q =>", 'app.js: quotes bind once');
+js = replaceLiteral(js, "  $$('#threadBody .img-bubble img').forEach(img =>", "  $$('#threadBody .img-bubble img').filter(veloOnce('im')).forEach(img =>", 'app.js: photos bind once');
+js = replaceLiteral(js, "  $$('#threadBody .vmsg').forEach(el => {\n    el.querySelector('.vp')", "  $$('#threadBody .vmsg').filter(veloOnce('vm')).forEach(el => {\n    el.querySelector('.vp')", 'app.js: voice notes bind once');
+// the time of a message you just sent is the phone's estimate until the server answers (no jumping when it does)
+js = replaceLiteral(js, "let msgs = snap.docs.map(d => Object.assign({ id: d.id }, d.data(), { ts: tsMillis(d.data().ts) }));", "let msgs = snap.docs.map(d => { const x = d.data({ serverTimestamps: 'estimate' }); return Object.assign({ id: d.id }, x, { ts: tsMillis(x.ts) }); });", 'app.js: stable time for a message being sent');
+js = replaceLiteral(js, "const mapMsgDoc = (d) => Object.assign({ id: d.id }, d.data(), { ts: tsMillis(d.data().ts) });", "const mapMsgDoc = (d) => { const x = d.data({ serverTimestamps: 'estimate' }); return Object.assign({ id: d.id }, x, { ts: tsMillis(x.ts) }); };", 'app.js: stable time (preload)');
+// sending never waits for the server: the message is on screen at once, online or offline, and goes out when it can
+js = replaceAllChecked(js, /    await updateDoc\(doc\(db, 'chats', chatId\), updates\);/g, "    updateDoc(doc(db, 'chats', chatId), updates).catch((err) => console.error(err));", 'app.js: chat preview update does not wait', { min: 3, max: 4 });
+
 
 const HELPER = `
-/* ===================== VELO ANDROID APP — added by shared/prepare-web.mjs =====================
-   Google blocks its sign-in pop-up inside an Android WebView. Inside the app, window.VeloNative
+/* ===================== VELO ANDROID APP — added by shared/prepare-web.mjs ==============   Google blocks its sign-in pop-up inside an Android WebView. Inside the app, window.VeloNative
    (native-bridge.js) shows the NATIVE Google account pop-up instead, and the result is handed to
    Firebase as a credential. On the website window.VeloNative does not exist, so nothing changes. */
 const veloIsNative = () => !!(window.VeloNative && window.VeloNative.googleSignIn);
@@ -322,7 +370,7 @@ js = replaceLiteral(js, 'const res = await _addDoc(ref, data);',
   "  if (data && !data.system && !data.imported && /^chats\\/[^/]+\\/messages$/.test((ref && ref.path) || '')) {\n" +
   "    res = doc(ref);                                                  // the message id is made first, so the push can leave at the same moment the message is saved\n" +
   "    try { pushAfterAdd(ref, res, data); } catch (e) { /* never block sending */ }\n" +
-  "    await setDoc(res, data);\n" +
+  "    setDoc(res, data).catch((err) => { console.error(err); try { toast('Message failed to send — check your connection.'); } catch (e) { /* ignore */ } });   // never waits for the server: the message shows at once, online or offline\n" +
   "  } else res = await _addDoc(ref, data);",
   'app.js: sound when a message is sent + push while it is being saved');
 js = replaceLiteral(js, 'function pushAfterAdd(ref, res, data) {',
@@ -419,6 +467,42 @@ js = replaceLiteral(js, "room.on(lk.RoomEvent.TrackUnsubscribed, (track) => { tr
   "room.on(lk.RoomEvent.TrackUnsubscribed, (track) => { track.detach().forEach(el => el.remove()); if (callSt.remoteVideoTrack === track) callSt.remoteVideoTrack = null; updateCallLayout(); });\n  room.on(lk.RoomEvent.TrackMuted, () => updateCallLayout()); room.on(lk.RoomEvent.TrackUnmuted, () => updateCallLayout());",
   'app.js: room mute / unmute events');
 
+// ---- v4.0: back up to the phone (shared/velo-backup.js is pasted into the backup section of app.js)
+const backupSrc = path.join(here, 'velo-backup.js');
+if (!fs.existsSync(backupSrc)) { console.error('Missing: ' + backupSrc); process.exit(2); }
+const VELO_BACKUP = fs.readFileSync(backupSrc, 'utf8');
+js = replaceLiteral(js, '// ----- restore -----\n', VELO_BACKUP + '\n// ----- restore -----\n', 'app.js: back up to the phone (progress pop-up, Back Up To switches)');
+js = replaceLiteral(js, "byId('driveBackupBtn').addEventListener('click', backupToGoogleDrive);", "byId('driveBackupBtn').addEventListener('click', () => veloBackupNow(false));", 'app.js: Back Up Now uses the chosen destination');
+js = replaceLiteral(js, 'if (!state.me || bk.busy || !bkDue()) return;', 'if (!state.me || bk.busy || !vbDest() || !bkDue()) return;', 'app.js: no automatic backup without a destination');
+js = replaceLiteral(js, 'if (driveAccessToken && Date.now() < driveTokenExpiresAt) { backupToGoogleDrive(); return; }', 'if (vbAutoDirect()) { veloBackupNow(true); return; }', 'app.js: automatic backup runs by itself when nothing needs signing in');
+js = replaceLiteral(js, "' backup is due. It only takes a moment and is saved to your own Google Drive.', () => backupToGoogleDrive(), 'Back Up', true);", "' backup is due. It only takes a moment and is saved ' + vbWhereText() + '.', () => veloBackupNow(true), 'Back Up', true);", 'app.js: backup-due question names the destination');
+js = replaceLiteral(js, "m.where === 'device' ? 'Saved to this device.' : 'Safe in your Google Drive.'", "m.where === 'device' ? 'Saved on this phone.' : m.where === 'both' ? 'Saved on this phone and in your Google Drive.' : 'Safe in your Google Drive.'", 'app.js: last-backup line knows about the phone');
+
+// ---- 4.0.0: chats and messages come from the phone's saved copy first (instant, also with no internet); the server only fills in what is new
+js = replaceLiteral(js, "persistentSingleTabManager, getDocFromCache, doc,", "persistentSingleTabManager, getDocFromCache, getDocsFromCache, doc,", 'app.js: import getDocsFromCache');
+js = replaceAllChecked(js, /try \{ const p = await getDoc\(doc\(db, 'veloUsers', otherUid\)\); if \(p\.exists\(\)\) contacts\[otherUid\]/g, "try { let p = null; try { p = await getDocFromCache(doc(db, 'veloUsers', otherUid)); } catch (e2) { p = null; } if (!p || !p.exists()) p = await getDoc(doc(db, 'veloUsers', otherUid)); if (p.exists()) contacts[otherUid]", 'app.js: contacts from the saved copy first', { min: 2, max: 2 });
+js = replaceLiteral(js, "    const snap = await getDocs(query(collection(db, 'chats', chatId, 'messages'), orderBy('ts', 'asc'), limitToLast(60)));\n    let msgs = snap.docs.map(mapMsgDoc);", "    const mq = query(collection(db, 'chats', chatId, 'messages'), orderBy('ts', 'asc'), limitToLast(60));\n    let snap = null;\n    try { snap = await getDocsFromCache(mq); } catch (e2) { snap = null; }\n    if (!snap || snap.empty) snap = await getDocs(mq);          // nothing saved on the phone yet: ask the server once\n    let msgs = snap.docs.map(mapMsgDoc);", 'app.js: messages from the saved copy first');
+
+// ---- 4.0.0: Velo links and "Share to Velo": picked up as soon as the chats are in (velo-incoming.inline.js is added to the end of app.js)
+js = replaceLiteral(js, "if (onFirstLoad) onFirstLoad(); ensureMyNote(); }", "if (onFirstLoad) onFirstLoad(); ensureMyNote(); setTimeout(() => { try { if (window.veloIncoming) window.veloIncoming(); } catch (e) { /* ignore */ } }, 400); }", 'app.js: open a Velo link / shared item after sign-in');
+js += fs.readFileSync(path.join(here, 'velo-incoming.inline.js'), 'utf8');
+
+// ---- 4.0.0: Firebase comes from inside the app (vendor/firebase-*.js), never from the internet at start-up: instant and offline-proof
+js = replaceAllChecked(js, /"https:\/\/www\.gstatic\.com\/firebasejs\/10\.13\.2\/firebase-(app|auth|firestore)\.js"/g, '"./vendor/firebase-10.13.2.js"', 'app.js: Firebase from inside the app', { min: 3, max: 3 });
+{
+  // every name the app imports must exist in the bundle (otherwise the page would not start)
+  const bundle = fs.readFileSync(path.join(here, 'vendor', 'firebase-10.13.2.js'), 'utf8');
+  const exp = bundle.match(/export\s*\{([^}]*)\}\s*;?\s*$/);
+  const have = new Set((exp ? exp[1] : '').split(',').map((x) => x.trim().split(/\s+as\s+/).pop()).filter(Boolean));
+  const need = [];
+  for (const m of js.matchAll(/import\s*\{([^}]*)\}\s*from\s*"\.\/vendor\/firebase-10\.13\.2\.js"/g)) {
+    for (const part of m[1].split(',')) { const nm = part.trim().split(/\s+as\s+/)[0].trim(); if (nm) need.push(nm); }
+  }
+  const missing = need.filter((n) => !have.has(n));
+  if (!have.size) fail('vendor/firebase-10.13.2.js — could not read its export list');
+  else if (missing.length) fail('vendor/firebase-10.13.2.js is missing: ' + missing.join(', ') + ' (add them to shared/vendor/firebase-entry.js and rebuild, see shared/vendor/README.md)');
+  else done.push(`app.js: all ${need.length} Firebase names exist in the bundled SDK`);
+}
 fs.writeFileSync(appPath, js);
 
 // ---------------------------------------------------------------- report

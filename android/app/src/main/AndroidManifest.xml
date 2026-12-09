@@ -58,6 +58,11 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- self-update: Android's installer reports back here while it installs a downloaded update -->
+        <receiver
+            android:name=".VeloInstallReceiver"
+            android:exported="false" />
+
         <!-- OneSignal: open the app (not the browser) when a notification is tapped -->
         <meta-data android:name="com.onesignal.suppressLaunchURLs" android:value="true" />
         <!-- OneSignal: runs the moment a push arrives (even when the app is closed): ringing call screen, banner channels -->
@@ -104,6 +109,10 @@
     <!-- chat backups: the "Velo ... / BackUPs" folder on the phone (Android 11+ needs All files access for a folder at the top of the storage) -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <!-- a backup keeps running with a progress notification while Velo is in the background -->
+    <!-- self-update: install the APK of a newer version from the Velo-Updates releases -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 

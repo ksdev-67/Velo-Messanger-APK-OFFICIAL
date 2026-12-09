@@ -171,3 +171,12 @@ html[data-app-icon] img[data-vi] { transform: none !important; object-fit: conta
 .vsh-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15.5px; font-weight: 600; }
 .vsh-sub { font-size: 12.5px; opacity: .55; }
 .vsh-empty { padding: 22px 8px; text-align: center; opacity: .6; font-size: 14px; }
+.vu-act { padding: 16px; margin-bottom: 14px; background: #0e1639; border: 1px solid #26306b; border-radius: 20px; }
+.vu-act.ok { border-color: #1d6b3d; }
+.vu-act-t { font-size: 16px; font-weight: 800; color: #fff; }
+.vu-act-s { margin-top: 4px; font-size: 13.5px; line-height: 1.5; color: #8a92e6; }
+.vu-btn { display: block; width: 100%; margin-top: 12px; padding: 13px 16px; border: 0; border-radius: 14px; font-size: 16px; font-weight: 800; color: #04210f; background: #22e05a; cursor: pointer; }
+.vu-btn:active { transform: scale(.98); }
+.vu-btn:disabled { opacity: .55; }
+.vu-bar { height: 9px; margin-top: 12px; border-radius: 999px; background: #1a2350; overflow: hidden; }
+.vu-bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #3f66f0, #22e05a); transition: width .4s ease; }

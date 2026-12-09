@@ -119,7 +119,8 @@ html = replaceAllChecked(html, /(<link[^>]*href="style\.css"[^>]*>)/gi, '$1\n<li
 // with viewport-fit=cover the page would draw under the status bar; Capacitor then pads it correctly without it
 html = replaceAllChecked(html, /,\s*viewport-fit=cover/gi, '', 'index.html: drop viewport-fit=cover', { min: 0, max: 2 });
 // ---- v2.0: version label, call screen labels, "Sounds" switch
-html = replaceLiteral(html, '<div class="about-ver">Version 1.0</div>', '<div class="about-ver">Version 4.0.0</div>', 'index.html: About shows Version 4.0.0');
+const APP_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(process.env.APP_VERSION || '') ? process.env.APP_VERSION : '4.0.0';   // the build workflow's version (versionName)
+html = replaceLiteral(html, '<div class="about-ver">Version 1.0</div>', `<div class="about-ver">Version ${APP_VERSION}</div>`, 'index.html: About shows the app version');
 html = replaceLiteral(html, '<div class="pulse-ring"></div><div class="pulse-ring d2"></div>', '<div class="pulse-ring"></div><div class="pulse-ring d2"></div><div class="pulse-ring d3"></div>', 'index.html: third call ripple');
 html = replaceLiteral(html, 'id="callMuteBtn" aria-label="Mute"', 'id="callMuteBtn" aria-label="Mute" data-label="Mute"', 'index.html: call button label (mute)');
 html = replaceLiteral(html, 'id="callCamBtn" aria-label="Camera"', 'id="callCamBtn" aria-label="Camera" data-label="Camera"', 'index.html: call button label (camera)');
@@ -152,10 +153,10 @@ const SOUNDS_ROW = '<label class="toggle-row">\n' +
   '        </div>\n' +
   '        ';
 html = replaceAllChecked(html, /<label class="toggle-row">(?:(?!<\/label>)[\s\S])*?id="toggleMuteCalls"/, (m) => SOUNDS_ROW + m, 'index.html: sounds switch in Notifications', { min: 1, max: 1 });
-// ---- v4.0: Settings > App Updates (the app updates its own screens: see velo-updater.js / VeloOta.java)
+// ---- v4.0: Settings > App Updates (the app updates itself from the GitHub releases of Velo-Updates: see velo-updater.js / VeloUpdater.java / VeloRelease.java)
 const APP_UPDATES_ROW = '<button class="action-row" id="openUpdatesRow" type="button">\n' +
   '        <span class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg></span>\n' +
-  '        <div class="tx"><div class="t1">App Updates</div><div class="t2" id="vuRowSub">The app keeps itself up to date</div></div>\n' +
+  '        <div class="tx"><div class="t1">App Updates</div><div class="t2" id="vuRowSub">Updates come from the Velo-Updates releases</div></div>\n' +
   '        <span class="chev"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></span>\n' +
   '      </button>\n      ';
 const MY_LINK_ROW = '<button class="action-row" id="shareMyLinkRow" type="button">\n' +
@@ -188,7 +189,7 @@ fs.writeFileSync(indexPath, html);
 // ---------------------------------------------------------------- app.js
 const appPath = path.join(wwwDir, 'app.js');
 let js = fs.readFileSync(appPath, 'utf8');
-// the page is up and the sign-in state is known: the self-update may now trust this version (velo-updater.js reads the flag)
+// the page is up and the sign-in state is known (other scripts read the flag)
 js = replaceLiteral(js, 'if (!authReady) { authReady = true; hideSplash(); }', 'if (!authReady) { authReady = true; window.__veloBooted = true; hideSplash(); }', 'app.js: boot flag for the self-update');
 
 // ---- 4.0.0: messages never flash or "disappear then send": the open chat is updated in place, not redrawn

@@ -356,21 +356,29 @@ public class VeloBridge {
     @JavascriptInterface
     public boolean backupCancelled() { return VeloBackupService.cancelled; }
 
-    // ---------------- self-update of the app's screens (VeloUpdater / VeloOta) ----------------
+    // ---------------- self-update from GitHub Releases (VeloUpdater / VeloRelease) ----------------
 
-    /** JSON: {apk, version, active, ready, last, result, checking, bad[]} */
+    /** JSON: {app, apk, last, result, state, progress, checking, available, ready, canInstall, releases[]} */
     @JavascriptInterface
     public String updateStatus() { return VeloUpdater.statusJson(act); }
 
-    /** "Check now" in Settings: looks right away (also on mobile data) */
+    /** "Refresh" in App Updates: looks at the releases right away (any network) */
     @JavascriptInterface
     public boolean updateCheckNow() { return VeloUpdater.checkAsync(act, true); }
 
-    /** the page calls this once it has started properly: an update that was being tried is now trusted */
+    /** "Download": fetches the newest release's APK now (any network, because the person asked) */
     @JavascriptInterface
-    public void otaBooted() { VeloUpdater.booted(act); }
+    public boolean updateDownloadNow() { return VeloUpdater.downloadAsync(act); }
 
-    /** the version of the screens that are running, e.g. "4.0.1" */
+    /** "Install now": starts Android's installer. Returns "" when it started, otherwise a message for the person. */
+    @JavascriptInterface
+    public String updateInstallNow() { return VeloUpdater.install(act, true); }
+
+    /** the version that is installed, e.g. "4.0.0" */
     @JavascriptInterface
     public String getWebVersion() { return VeloUpdater.webVersion(act); }
+
+    /** true once when a "Velo update ready" notification opened the app: the page then shows App Updates */
+    @JavascriptInterface
+    public boolean takeOpenUpdates() { boolean v = VeloUpdater.openUpdatesPending; VeloUpdater.openUpdatesPending = false; return v; }
 }

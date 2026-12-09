@@ -18,6 +18,10 @@ on:
         description: "Also publish the APK as a GitHub Release (easy download on a phone)"
         type: boolean
         default: true
+      app_version:
+        description: "App version for this APK (for example 4.0.1). The app updates itself when a Velo-Updates release with a newer version has this APK."
+        type: string
+        default: "4.0.0"
   push:
     branches: [main, master]
 
@@ -32,7 +36,7 @@ env:
   APP_DIR: velo-msg
   PACKAGE: ks.dev.velomsg.app
   FILE_PREFIX: Velo-Messenger
-  APP_VERSION: "4.0.0"                # shown as the app version on the phone (versionName); versionCode = build number
+  APP_VERSION: ${{ inputs.app_version || '4.0.0' }}   # shown as the app version on the phone (versionName); versionCode = build number. Run workflow > app_version builds an update (4.0.1 ...)
   BUILD_TYPE: ${{ inputs.build_type || 'release' }}
   # The apps do not use location, so OneSignal's optional location module (and its location permission) is left out.
   # Delete this line if you ever want it back.

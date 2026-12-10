@@ -87,7 +87,7 @@ function replaceLiteral(text, from, to, label) {
 const nativeCssSrc = path.join(here, 'velo-native.css');
 if (!fs.existsSync(nativeCssSrc)) { console.error('Missing: ' + nativeCssSrc); process.exit(2); }
 fs.copyFileSync(nativeCssSrc, path.join(wwwDir, 'velo-native.css'));
-for (const f of ['velo-sounds.js', 'velo-call-ui.css', 'velo-appicon.js', 'velo-ui4.css', 'velo-popups.js', 'velo-updater.js', 'velo-morph.js']) {
+for (const f of ['velo-sounds.js', 'velo-call-ui.css', 'velo-appicon.js', 'velo-ui4.css', 'velo-glass.css', 'velo-glass.js', 'velo-popups.js', 'velo-updater.js', 'velo-morph.js']) {
   const src = path.join(here, f);
   if (!fs.existsSync(src)) { console.error('Missing: ' + src); process.exit(2); }
   fs.copyFileSync(src, path.join(wwwDir, f));
@@ -110,12 +110,12 @@ const indexPath = path.join(wwwDir, 'index.html');
 let html = fs.readFileSync(indexPath, 'utf8');
 
 if (!html.includes('native-bridge.js')) {
-  html = replaceAllChecked(html, /<head>/i, '<head>\n<script src="native-bridge.js"></script>\n<script src="velo-sounds.js"></script>\n<script src="velo-appicon.js" defer></script>\n<script src="velo-popups.js" defer></script>\n<script src="velo-updater.js" defer></script>\n<script src="velo-morph.js"></script>', 'index.html: add native-bridge.js', { min: 1, max: 1 });
+  html = replaceAllChecked(html, /<head>/i, '<head>\n<script src="native-bridge.js"></script>\n<script src="velo-sounds.js"></script>\n<script src="velo-appicon.js" defer></script>\n<script src="velo-popups.js" defer></script>\n<script src="velo-glass.js" defer></script>\n<script src="velo-updater.js" defer></script>\n<script src="velo-morph.js"></script>', 'index.html: add native-bridge.js', { min: 1, max: 1 });
 }
 // the OneSignal WEB sdk cannot run in a WebView; the native plugin takes over (see native-bridge.js)
 html = replaceAllChecked(html, /<script[^>]*OneSignalSDK\.page\.js[^>]*><\/script>[ \t]*\r?\n?/gi, '', 'index.html: remove OneSignal web SDK', { min: 0, max: 2 });
 // phone-only layout: fill the WebView, no desktop frame, no --vh measuring (see velo-native.css above)
-html = replaceAllChecked(html, /(<link[^>]*href="style\.css"[^>]*>)/gi, '$1\n<link rel="stylesheet" href="velo-native.css">\n<link rel="stylesheet" href="velo-call-ui.css">\n<link rel="stylesheet" href="velo-ui4.css">', 'index.html: add velo-native.css', { min: 1, max: 1 });
+html = replaceAllChecked(html, /(<link[^>]*href="style\.css"[^>]*>)/gi, '$1\n<link rel="stylesheet" href="velo-native.css">\n<link rel="stylesheet" href="velo-call-ui.css">\n<link rel="stylesheet" href="velo-ui4.css">\n<link rel="stylesheet" href="velo-glass.css">', 'index.html: add velo-native.css', { min: 1, max: 1 });
 // with viewport-fit=cover the page would draw under the status bar; Capacitor then pads it correctly without it
 html = replaceAllChecked(html, /,\s*viewport-fit=cover/gi, '', 'index.html: drop viewport-fit=cover', { min: 0, max: 2 });
 // ---- v2.0: version label, call screen labels, "Sounds" switch

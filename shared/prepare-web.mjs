@@ -284,8 +284,8 @@ js = replaceLiteral(js, 'const splashGuard = setTimeout(() => hideSplash(), 1400
   'const splashGuard = setTimeout(() => hideSplash(), window.VELO_WARM ? 2500 : 14000);',
   'app.js: splash guard (warm start)');
 js = replaceLiteral(js, 'const wait = Math.max(0, 1200 - (Date.now() - splashStartedAt));',
-  'const wait = window.VELO_WARM ? 0 : Math.max(0, 1200 - (Date.now() - splashStartedAt));',
-  'app.js: no minimum splash time (warm start)');
+  'const wait = Math.max(0, 1000 - (Date.now() - splashStartedAt));',
+  'app.js: the Velo splash shows for 1 second at every start');
 js = replaceLiteral(js, 'enterApp({ onFirstLoad: hideSplash });',
   "enterApp({ onFirstLoad: () => { try { localStorage.setItem('velo:warm', '1'); } catch (e) {} hideSplash(); } });",
   'app.js: remember that this phone is signed in');
@@ -296,8 +296,16 @@ js = replaceLiteral(js, 'function pushLogout() {',
 // ---- calls: ring the other person with a push notification (needs api/call-notify.js on the Velo server) ----
 // the call push starts at the same moment as the call document is written (the server waits for the document to land)
 js = replaceLiteral(js, "try { ref = await addDoc(collection(db, 'calls'), { from: state.me.uid,",
-  "try { ref = doc(collection(db, 'calls')); apiCall('/api/call-notify', { callId: ref.id }).catch(() => {}); await setDoc(ref, { from: state.me.uid,",
+  "try { ref = doc(collection(db, 'calls')); callSt.id = ref.id; apiCall('/api/call-notify', { callId: ref.id }).catch(() => {}); await setDoc(ref, { from: state.me.uid,",
   'app.js: push notification for an outgoing call (sent while the call is being saved)');
+
+// ---- calls: pressing cancel while the call is still being saved really cancels it (it used to keep ringing and end with "No answer")
+js = replaceLiteral(js, "  callSt.id = ref.id;\n  watchCallDoc(ref.id);\n  callSt.ringTimeout = setTimeout(() => { if (!callSt.connected) { toast('No answer'); endCall('missed'); } }, 45000);\n  joinRoom().catch(handleCallError);",
+  "  if (callSt.id !== ref.id || callSt.ended) return;                              // cancelled while the call was being saved: it is already marked cancelled, nothing more to start\n  watchCallDoc(ref.id);\n  callSt.ringTimeout = setTimeout(() => { if (callSt.id === ref.id && !callSt.connected) { toast('No answer'); endCall('missed'); } }, 45000);\n  joinRoom().catch(handleCallError);",
+  'app.js: a cancelled call stops for real');
+js = replaceLiteral(js, "catch (e) { console.error(e); toast('Could not start the call — check your connection.'); finishCall(); return; }",
+  "catch (e) { console.error(e); if (callSt.id && ref && callSt.id !== ref.id) return; toast('Could not start the call — check your connection.'); finishCall(); return; }",
+  'app.js: a failed call start never ends another call');
 
 // ---- calls: a call opened from a notification (tap / Answer / Decline) or from a call push ----
 js = replaceLiteral(js, "if (d.chatId) { pendingOpenChat = d.chatId; pendingOpenAt = Date.now(); tryOpenPending(); }",
@@ -504,7 +512,37 @@ js = replaceAllChecked(js, /"https:\/\/www\.gstatic\.com\/firebasejs\/10\.13\.2\
   else if (missing.length) fail('vendor/firebase-10.13.2.js is missing: ' + missing.join(', ') + ' (add them to shared/vendor/firebase-entry.js and rebuild, see shared/vendor/README.md)');
   else done.push(`app.js: all ${need.length} Firebase names exist in the bundled SDK`);
 }
+// ---- 4.0.0 polish: instant sending (temporary copy with a clock), open chat at the last message, select chats / messages, KS Velo button, theme bubble
+js = replaceLiteral(js, "    setDoc(res, data).catch((err) => { console.error(err); try { toast('Message failed to send — check your connection.'); } catch (e) { /* ignore */ } });",
+  "    try { velo4OutboxAdd(ref, res, data); } catch (e) { /* ignore */ }\n    setDoc(res, data).catch((err) => { console.error(err); try { velo4OutboxDrop(res.id); toast('Message failed to send — check your connection.'); } catch (e) { /* ignore */ } });",
+  'app.js: show a sent message at once (clock) until it is saved');
+js = replaceAllChecked(js, /chat\.messages = msgs;/g, 'chat.messages = velo4OutboxMerge(chatId, msgs);', 'app.js: keep a message that is still being saved on screen', { min: 2, max: 2 });
+js = replaceLiteral(js, "let msgs = snap.docs.map(d => { const x = d.data({ serverTimestamps: 'estimate' }); return Object.assign({ id: d.id }, x, { ts: tsMillis(x.ts) }); });",
+  "let msgs = snap.docs.map(d => { const x = d.data({ serverTimestamps: 'estimate' }); return Object.assign({ id: d.id }, x, { ts: tsMillis(x.ts), _pw: !!(d.metadata && d.metadata.hasPendingWrites) }); });",
+  'app.js: know which messages are still being saved');
+js = replaceLiteral(js, "function tickState(chat, m) {\n", "function tickState(chat, m) {\n  if (m._pending || m._pw) return 'pending';\n", 'app.js: clock tick while a message is being saved');
+js = replaceLiteral(js, "  const svg = st === 'sent'\n",
+  "  if (st === 'pending') return '<span class=\"ticks pending\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" aria-label=\"Sending\"><circle cx=\"12\" cy=\"12\" r=\"8\"/><path d=\"M12 8v4l2.5 2\"/></svg></span>';\n  const svg = st === 'sent'\n",
+  'app.js: clock icon for a message that is being sent');
+js = replaceLiteral(js, "  showScreen('screen-chat');\n", "  showScreen('screen-chat');\n  try { velo4StickBottom(); } catch (e) { /* ignore */ }\n", 'app.js: opening a chat lands on the last message');
+js = replaceLiteral(js, "byId('settingsBack').addEventListener('click', () => goBack('screen-account'));",
+  "byId('settingsBack').addEventListener('click', () => { const t = window.__veloSettingsBack || 'screen-account'; window.__veloSettingsBack = null; goBack(t); });",
+  'app.js: Settings opened from the menu goes back to the chats');
+js = replaceLiteral(js, "$$('.drawer-item').forEach(item => {",
+  "$$('.drawer-item').forEach(item => {\n  if (item.dataset.tab === 'screen-settings') item.addEventListener('click', () => { window.__veloSettingsBack = 'screen-main'; }, true);",
+  'app.js: remember that Settings was opened from the menu');
+js += '\n' + fs.readFileSync(path.join(here, 'velo-app.js'), 'utf8');
+// the empty "No channels yet" picture (a broken wire frame) becomes a megaphone
+js = replaceLiteral(js, '<path d="M4 11a9 9 0 0 1 9-9"/><path d="M4 5a15 15 0 0 1 15 15"/><circle cx="5" cy="19" r="2"/>', '<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>', 'app.js: channels empty picture');
 fs.writeFileSync(appPath, js);
+
+// index.html: the menu Settings opens Settings, KS Velo footer button gets the KS logo and becomes a button
+{
+  let h2 = fs.readFileSync(indexPath, 'utf8');
+  h2 = replaceAllChecked(h2, /(<div class="drawer-item" )data-tab="screen-account">(\s*<span class="ic">[^]*?<\/span>Settings)/g, '$1data-tab="screen-settings">$2', 'index.html: menu Settings opens Settings', { min: 0, max: 1 });
+  h2 = replaceLiteral(h2, '<div class="fi brand"><div class="circ">KS</div>KS Velo</div>', '<div class="fi brand" id="footKS" role="button" tabindex="0"><div class="circ"><img src="ks.png" alt="KS"></div>KS Velo</div>', 'index.html: KS logo on the KS Velo button');
+  fs.writeFileSync(indexPath, h2);
+}
 
 // ---------------------------------------------------------------- report
 const rel = (p) => path.relative(repoRoot, p);

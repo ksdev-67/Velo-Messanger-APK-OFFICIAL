@@ -65,7 +65,7 @@ html body .screen { background: transparent !important; }
   width: 40px !important; height: 40px !important; border-radius: 50% !important; display: flex !important; align-items: center; justify-content: center;
   background: var(--gl-fill) !important; border: 1px solid var(--gl-line) !important; box-shadow: var(--gl-hi), var(--gl-sh) !important; color: var(--gl-chip-ic) !important;
 }
-#screen-main #openCameraTip { display: flex !important; }
+#openCameraTip { display: none !important; }   /* no camera button on the main screen */
 .hero-title .hicons span.hidden { display: none !important; }
 
 .topbar { padding-top: 12px !important; padding-bottom: 10px !important; }
@@ -216,13 +216,19 @@ body .screen:not(.chat-screen):not(:has(> .bottom-nav)) { padding-left: 16px !im
   box-shadow: inset 0 1px 0 rgba(255,255,255,.38), var(--gl-act-sh) !important; border-radius: 16px !important;
 }
 .btn.btn-outline, .biz-b.ghost { background: var(--gl-fill) !important; border: 1px solid var(--gl-line) !important; box-shadow: var(--gl-hi) !important; border-radius: 16px !important; }
-.biz-in, .field input, .field textarea, .field select, .biz-pop .biz-in {
+.biz-in, .biz-pop .biz-in {
   background: var(--gl-input) !important; border: 1px solid var(--gl-line) !important; border-radius: 14px !important; box-shadow: inset 0 1px 2px rgba(0,0,0,.18);
 }
 .biz-chip:not(.on) { background: var(--gl-fill) !important; border: 1px solid var(--gl-line) !important; }
 .biz-pop { background: var(--gl-solid) !important; border: 1px solid var(--gl-line) !important; border-radius: 20px !important; box-shadow: var(--gl-sh) !important; }
 .biz-bar { background: var(--gl-input) !important; }
-.biz-toast, .toast { background: var(--gl-solid) !important; border: 1px solid var(--gl-line) !important; border-radius: 999px !important; box-shadow: var(--gl-sh) !important; }
+.biz-toast, .toast { border-radius: 999px !important; font-weight: 600; }
+/* in-app alerts: WHITE pill in dark mode, BLACK pill in light mode */
+body .toast, body .biz-toast { background: #ffffff !important; color: #0b1020 !important; border: 1px solid rgba(255,255,255,.55) !important; box-shadow: 0 10px 28px -8px rgba(0,0,0,.6) !important; }
+body[data-eff="light"] .toast, body[data-eff="light"] .biz-toast, body[data-theme="light"] .toast, body[data-theme="light"] .biz-toast { background: #0b0d12 !important; color: #ffffff !important; border: 1px solid rgba(255,255,255,.12) !important; box-shadow: 0 10px 28px -8px rgba(10,14,30,.55) !important; }
+body .toast *, body .biz-toast * { color: inherit !important; }
+/* inputs inside .field keep the plain app look (no second glass pill inside the field) */
+.field input, .field textarea, .field select { background: transparent !important; border: 0 !important; box-shadow: none !important; border-radius: 0 !important; }
 
 /* ---- 9. Switches: ON = blue glass, OFF = colourless glass (keeps the 4.0 behaviour) ----------------- */
 .switch input:not(:checked) + .track { background: var(--gl-input) !important; }
@@ -276,3 +282,105 @@ body .screen:not(.chat-screen):not(:has(> .bottom-nav)) { padding-left: 16px !im
 .chat-search { border-radius: 18px !important; background: var(--gl-fill) !important; border: 1px solid var(--gl-line) !important; margin: 6px 12px !important; }
 .profile-card, .contact-card { border-radius: 22px !important; }
 @media (prefers-reduced-motion: reduce) { .sheet:not(#shopSheet), .drawer, .nav-btn { transition: none !important; } }
+
+/* =====================================================================================================
+   4.0.0 polish: empty states, press feedback, tab-bar animation, theme bubble, selection mode, KS Velo
+   ===================================================================================================== */
+
+/* ---- empty states: a clean glass badge with a proper icon (was a bare line fragment) ------------------- */
+.empty-state .ic {
+  width: 88px; height: 88px; border-radius: 50%; display: flex !important; align-items: center; justify-content: center; margin: 0 auto 8px;
+  background: var(--gl-chip); border: 1px solid var(--gl-line); box-shadow: var(--gl-hi), var(--gl-sh);
+  color: var(--gl-chip-ic) !important; opacity: 1 !important;
+}
+.empty-state .ic svg { width: 40px !important; height: 40px !important; }
+
+/* ---- lists on the three tab screens: the last row can always be scrolled clear of the floating bar ----- */
+#chatListBody, #callsListBody, #statusListBody, #screen-main .chat-list, #screen-calls .ph-list, #screen-status .ph-list { padding-bottom: 34px !important; }
+
+/* ---- press feedback on every touch (JS adds .vgl-tap / .vgl-tap-soft on pointerdown) ------------------- */
+@keyframes vglPop { 0% { transform: scale(1); } 30% { transform: scale(.9); } 66% { transform: scale(1.045); } 100% { transform: scale(1); } }
+@keyframes vglPopSoft { 0% { transform: scale(1); } 35% { transform: scale(.974); } 70% { transform: scale(1.007); } 100% { transform: scale(1); } }
+.vgl-tap { animation: vglPop .36s cubic-bezier(.3,.7,.3,1) both; }
+.vgl-tap-soft { animation: vglPopSoft .32s ease both; }
+button:not(:disabled):active, .btn:active, .icon-btn:active, .hicons span:active, .topbar .actions span:active, .fi:active, .drawer-item:active,
+.sheet-item:active, .fchip:active, .seg button:active, .biz-chip:active, .back:active, .fab:active, .nav-btn:active { filter: brightness(1.14) saturate(1.1); }
+@media (prefers-reduced-motion: reduce) { .vgl-tap, .vgl-tap-soft { animation: none !important; } }
+
+/* ---- bottom tab bar: a glass pill that slides to the chosen tab, the icon bounces, the page glides in ---- */
+.bottom-nav .vgl-pill {
+  position: absolute; top: 7px; bottom: 7px; left: 0; width: 0; border-radius: 22px; pointer-events: none; z-index: 0; opacity: 0;
+  background: linear-gradient(160deg, rgba(110,160,255,.36), rgba(70,110,230,.22)); border: 1px solid var(--gl-line-hi);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 8px 18px -8px rgba(60,110,255,.65);
+  transition: transform .46s cubic-bezier(.34,1.45,.45,1), width .46s cubic-bezier(.34,1.45,.45,1), opacity .2s;
+}
+body[data-eff="light"] .bottom-nav .vgl-pill { background: linear-gradient(160deg, rgba(120,160,255,.32), rgba(150,170,255,.2)); }
+.bottom-nav.vgl-has-pill .vgl-pill { opacity: 1; }
+.bottom-nav .nav-btn { z-index: 1; }
+.bottom-nav.vgl-has-pill .nav-btn.active { background: transparent !important; border-color: transparent !important; box-shadow: none !important; }
+@keyframes vglNavIcon { 0% { transform: translateY(7px) scale(.7) rotate(-10deg); } 55% { transform: translateY(-5px) scale(1.28) rotate(5deg); } 100% { transform: translateY(-1px) scale(1.1) rotate(0); } }
+@keyframes vglNavLbl { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+.nav-btn.vgl-navpop .nico, .nav-btn.vgl-navpop > svg { animation: vglNavIcon .52s cubic-bezier(.3,1.5,.5,1) both; }
+.nav-btn.vgl-navpop > span:not(.badge):not(.nbadge) { animation: vglNavLbl .38s ease .06s both; }
+@keyframes vglTabR { from { opacity: 0; transform: translateX(28px) scale(.99); } to { opacity: 1; transform: none; } }
+@keyframes vglTabL { from { opacity: 0; transform: translateX(-28px) scale(.99); } to { opacity: 1; transform: none; } }
+.screen.vgl-tab-r > *:not(.bottom-nav):not(.fab) { animation: vglTabR .36s cubic-bezier(.22,.8,.3,1) both; }
+.screen.vgl-tab-l > *:not(.bottom-nav):not(.fab) { animation: vglTabL .36s cubic-bezier(.22,.8,.3,1) both; }
+.screen.vgl-tab-r > *:nth-child(2), .screen.vgl-tab-l > *:nth-child(2) { animation-delay: .03s; }
+.screen.vgl-tab-r > *:nth-child(3), .screen.vgl-tab-l > *:nth-child(3) { animation-delay: .06s; }
+.screen.vgl-tab-r > *:nth-child(4), .screen.vgl-tab-l > *:nth-child(4) { animation-delay: .09s; }
+
+/* ---- theme switch: a glowing bubble grows from the button and reveals the other theme (View Transitions) -- */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-old(root) { z-index: 1; }
+::view-transition-new(root) { z-index: 2; }
+::view-transition-group(vglring), ::view-transition-group(vglb0), ::view-transition-group(vglb1), ::view-transition-group(vglb2),
+::view-transition-group(vglb3), ::view-transition-group(vglb4), ::view-transition-group(vglb5) { animation-duration: .78s; animation-timing-function: cubic-bezier(.4,0,.2,1); animation-fill-mode: both; z-index: 5; }
+::view-transition-old(vglring), ::view-transition-old(vglb0), ::view-transition-old(vglb1), ::view-transition-old(vglb2),
+::view-transition-old(vglb3), ::view-transition-old(vglb4), ::view-transition-old(vglb5) { display: none; }
+::view-transition-image-pair(vglring), ::view-transition-image-pair(vglb0), ::view-transition-image-pair(vglb1), ::view-transition-image-pair(vglb2),
+::view-transition-image-pair(vglb3), ::view-transition-image-pair(vglb4), ::view-transition-image-pair(vglb5) { isolation: auto; }
+::view-transition-new(vglring) { width: 100%; height: 100%; object-fit: fill; animation: vglRingFade .78s ease-out both; mix-blend-mode: normal; }
+::view-transition-new(vglb0), ::view-transition-new(vglb1), ::view-transition-new(vglb2), ::view-transition-new(vglb3), ::view-transition-new(vglb4), ::view-transition-new(vglb5) {
+  width: 100%; height: 100%; object-fit: fill; animation: vglBubFade .9s ease-out both; mix-blend-mode: normal; }
+@keyframes vglRingFade { 0% { opacity: 1; } 62% { opacity: .85; } 100% { opacity: 0; } }
+@keyframes vglBubFade { 0% { opacity: 0; } 18% { opacity: 1; } 100% { opacity: 0; } }
+.vgl-bub { position: fixed; z-index: 99998; pointer-events: none; border-radius: 50%; }
+.vgl-bub.ring { background: radial-gradient(circle at 50% 50%, transparent 66%, var(--vgl-glow) 94%, transparent 100%); box-shadow: inset 0 0 38px 6px var(--vgl-glow), 0 0 34px 8px var(--vgl-glow); border: 2px solid var(--vgl-rim); }
+.vgl-bub.dot { background: radial-gradient(circle at 32% 30%, #fff 0, var(--vgl-rim) 28%, var(--vgl-glow) 70%, transparent 100%); box-shadow: 0 0 18px 4px var(--vgl-glow); }
+/* fallback (no View Transitions): the glow bubble just expands and fades on top of the new theme */
+@keyframes vglBubbleOut { from { transform: scale(.02); opacity: .95; } to { transform: scale(1); opacity: 0; } }
+.vgl-bub.fall { animation: vglBubbleOut .8s cubic-bezier(.4,0,.2,1) both; }
+
+/* ---- selecting chats / messages ----------------------------------------------------------------------- */
+.vsel-bar {
+  position: absolute; left: 10px; right: 10px; top: calc(env(safe-area-inset-top, 0px) + 8px); z-index: 52; display: flex; align-items: center; gap: 4px;
+  padding: 7px 8px 7px 6px; border-radius: 26px; background: var(--gl-solid); border: 1px solid var(--gl-line-hi, var(--gl-line));
+  box-shadow: var(--gl-hi), 0 14px 30px -10px rgba(0,0,0,.6); animation: vselIn .28s cubic-bezier(.22,.8,.3,1) both;
+}
+.vsel-bar.hidden { display: none !important; }
+@keyframes vselIn { from { opacity: 0; transform: translateY(-14px) scale(.97); } to { opacity: 1; transform: none; } }
+.vsel-bar .vsel-n { flex: 1 1 auto; min-width: 0; font-size: 16px; font-weight: 800; padding-left: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-0); }
+.vsel-bar button { width: 40px; height: 40px; flex: 0 0 auto; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--gl-chip-ic); background: transparent; border: 0; padding: 0; }
+.vsel-bar button.act { background: var(--gl-chip); border: 1px solid var(--gl-line); }
+.vsel-bar button.danger { color: #ff5d6c; }
+.vsel-bar button[disabled] { opacity: .35; pointer-events: none; }
+.vsel-bar svg { width: 20px; height: 20px; }
+.vsel-on #screen-main .hero-title, .vsel-on #screen-chat .chat-header, .vsel-on #screen-archived .topbar { visibility: hidden; }
+.chat-row.vsel, .call-row.vsel { background: linear-gradient(135deg, rgba(80,140,255,.30), rgba(80,140,255,.14)) !important; border-color: var(--accent-1) !important; }
+.chat-row .avatar { position: relative; }
+.chat-row.vsel .avatar::after {
+  content: ""; position: absolute; right: -3px; bottom: -3px; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--gl-solid);
+  background: var(--gl-act) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/12px no-repeat;
+  animation: vglPop .3s ease both;
+}
+.bubble-row { position: relative; }
+.bubble-row.vsel { background: rgba(70,130,255,.22); border-radius: 14px; }
+.bubble-row.vsel::before {
+  content: ""; position: absolute; left: 6px; top: 50%; width: 20px; height: 20px; margin-top: -10px; border-radius: 50%; z-index: 2;
+  background: var(--gl-act) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/12px no-repeat;
+}
+
+/* ---- KS Velo (profile footer, 4th button): the KS logo ------------------------------------------------- */
+.fi.brand .circ { padding: 0 !important; overflow: hidden; background: transparent !important; display: flex; align-items: center; justify-content: center; box-shadow: none !important; }
+.fi.brand .circ img { width: 100%; height: 100%; object-fit: contain; display: block; }

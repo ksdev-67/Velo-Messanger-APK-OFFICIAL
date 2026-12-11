@@ -94,13 +94,13 @@
      ------------------------------------------------------------------------- */
   (function warmStart() {
     try {
-      if (localStorage.getItem('velo:warm') !== '1') return;
-      window.VELO_WARM = true;
       var root = document.documentElement;
-      root.classList.add('velo-warm');
       var th = localStorage.getItem('velo:theme') || 'system';
       var light = th === 'light' || (th === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
-      if (light) root.classList.add('velo-light');
+      if (light) root.classList.add('velo-light');          // the 1-second Velo splash follows the light / dark theme at every launch
+      if (localStorage.getItem('velo:warm') !== '1') return;
+      window.VELO_WARM = true;
+      root.classList.add('velo-warm');
     } catch (e) { /* ignore */ }
   })();
 
@@ -416,6 +416,7 @@
     }
     function handleBack() {
       var d = document;
+      try { if (window.veloSelBack && window.veloSelBack()) return true; } catch (e) { /* ignore */ }   // leave "select chats / messages" mode first
       var modals = d.querySelectorAll('.modal-wrap.show');
       if (modals.length) return closeModal(modals[modals.length - 1]);
       var iv = d.getElementById('imgViewer');

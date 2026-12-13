@@ -269,8 +269,8 @@ js = replaceLiteral(js, 'getFirestore, doc, setDoc,',
   'getFirestore, initializeFirestore, persistentLocalCache, persistentSingleTabManager, getDocFromCache, doc, setDoc,',
   'app.js: import Firestore local-cache helpers');
 js = replaceLiteral(js, 'const db = getFirestore(fbApp);',
-  "const db = (() => { try { return initializeFirestore(fbApp, { localCache: persistentLocalCache({ tabManager: persistentSingleTabManager() }) }); } catch (e) { console.warn('Firestore local cache unavailable', e); return getFirestore(fbApp); } })();",
-  'app.js: Firestore keeps a local copy of your data');
+  "const db = (() => { try { return initializeFirestore(fbApp, { localCache: persistentLocalCache({ tabManager: persistentSingleTabManager(), cacheSizeBytes: -1 }), experimentalAutoDetectLongPolling: true, ignoreUndefinedProperties: true }); } catch (e) { console.warn('Firestore local cache unavailable', e); return getFirestore(fbApp); } })();",
+  'app.js: Firestore keeps a local copy of your data (never cleared by itself)');
 js = replaceLiteral(js,
   "try { snap = await getDoc(doc(db, 'veloUsers', user.uid)); } catch (e) { console.error(e); failed = true; }",
   "try {\n" +
@@ -379,14 +379,15 @@ js = replaceLiteral(js, 'const res = await _addDoc(ref, data);',
   "  if (data && !data.system && !data.imported && /^chats\\/[^/]+\\/messages$/.test((ref && ref.path) || '')) {\n" +
   "    res = doc(ref);                                                  // the message id is made first, so the push can leave at the same moment the message is saved\n" +
   "    try { pushAfterAdd(ref, res, data); } catch (e) { /* never block sending */ }\n" +
-  "    setDoc(res, data).catch((err) => { console.error(err); try { toast('Message failed to send — check your connection.'); } catch (e) { /* ignore */ } });   // never waits for the server: the message shows at once, online or offline\n" +
+  "    window.__veloSentAt = Date.now();                                 // the thread scrolls down to the message you just sent\n" +
+  "    setDoc(res, data).then(() => { try { pushAfterAdd(ref, res, data); } catch (e) { /* ignore */ } }).catch((err) => { console.error(err); try { toast('Message failed to send — check your connection.'); } catch (e) { /* ignore */ } });   // never waits for the server: the message shows at once, online or offline. Once it is really saved the push is asked for again if the early one did not get through\n" +
   "  } else res = await _addDoc(ref, data);",
   'app.js: sound when a message is sent + push while it is being saved');
 js = replaceLiteral(js, 'function pushAfterAdd(ref, res, data) {',
   "function pushAfterAdd(ref, res, data) {\n  try { const seen = (window.__veloPushed = window.__veloPushed || new Set()); if (res && res.id) { if (seen.has(res.id)) return; seen.add(res.id); if (seen.size > 200) seen.delete(seen.values().next().value); } } catch (e) { /* ignore */ }",
   'app.js: never push the same message twice');
 js = replaceLiteral(js, "apiCall('/api/notify', { chatId: m[1], messageId: res.id, appUrl: new URL('.', document.baseURI).href }).catch(() => {});",
-  "apiCall('/api/notify', { chatId: m[1], messageId: res.id, to: chat ? (chat.participants || []).filter(p => p !== state.me.uid) : undefined, appUrl: new URL('.', document.baseURI).href }).catch(() => { try { window.__veloPushed.delete(res.id); } catch (e) { /* ignore */ } });   // if it failed (offline), the call after the message is saved tries again",
+  "apiCall('/api/notify', { chatId: m[1], messageId: res.id, to: chat ? (chat.participants || []).filter(p => p !== state.me.uid) : undefined, appUrl: new URL('.', document.baseURI).href }).catch((err) => { try { window.__veloPushed.delete(res.id); const tries = (window.__veloPushTry = window.__veloPushTry || {}); tries[res.id] = (tries[res.id] || 0) + 1; if (tries[res.id] <= 3 && !(err && (err.code === 'unauthorized' || err.code === 'forbidden'))) setTimeout(() => { try { pushAfterAdd(ref, res, data); } catch (e2) { /* ignore */ } }, 1500 * tries[res.id]); } catch (e) { /* ignore */ } });   // it did not get through (slow network, message not saved yet): try again a few times, and once more when the message is really saved",
   'app.js: tell the server who is in the chat (saves one round trip)');
 js = replaceLiteral(js, '  if (viewing) return;\n',
   "  try { window.VeloSound && VeloSound.play('receive', { volume: viewing ? 0.55 : 1 }); } catch (e) { /* ignore */ }\n  if (viewing) return;\n",
@@ -513,10 +514,9 @@ js = replaceAllChecked(js, /"https:\/\/www\.gstatic\.com\/firebasejs\/10\.13\.2\
   else done.push(`app.js: all ${need.length} Firebase names exist in the bundled SDK`);
 }
 // ---- 4.0.0 polish: instant sending (temporary copy with a clock), open chat at the last message, select chats / messages, KS Velo button, theme bubble
-js = replaceLiteral(js, "    setDoc(res, data).catch((err) => { console.error(err); try { toast('Message failed to send — check your connection.'); } catch (e) { /* ignore */ } });",
-  "    try { velo4OutboxAdd(ref, res, data); } catch (e) { /* ignore */ }\n    setDoc(res, data).catch((err) => { console.error(err); try { velo4OutboxDrop(res.id); toast('Message failed to send — check your connection.'); } catch (e) { /* ignore */ } });",
-  'app.js: show a sent message at once (clock) until it is saved');
-js = replaceAllChecked(js, /chat\.messages = msgs;/g, 'chat.messages = velo4OutboxMerge(chatId, msgs);', 'app.js: keep a message that is still being saved on screen', { min: 2, max: 2 });
+js = replaceLiteral(js, 'renderThread({ forceScroll: firstSnap });',
+  "renderThread({ forceScroll: firstSnap || (Date.now() - (window.__veloSentAt || 0) < 2500) });",
+  'app.js: scroll down to the message you just sent');
 js = replaceLiteral(js, "let msgs = snap.docs.map(d => { const x = d.data({ serverTimestamps: 'estimate' }); return Object.assign({ id: d.id }, x, { ts: tsMillis(x.ts) }); });",
   "let msgs = snap.docs.map(d => { const x = d.data({ serverTimestamps: 'estimate' }); return Object.assign({ id: d.id }, x, { ts: tsMillis(x.ts), _pw: !!(d.metadata && d.metadata.hasPendingWrites) }); });",
   'app.js: know which messages are still being saved');

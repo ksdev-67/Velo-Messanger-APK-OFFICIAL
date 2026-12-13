@@ -8,15 +8,18 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowManager;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.WebViewListener;
 import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
     private static final int REQ_PICK_SOUND = 6701;
     private boolean pickingCallSound = false;
     private VeloBridge veloBridge;
+    private static long lastRendererLoss = 0;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -28,6 +31,24 @@ public class MainActivity extends BridgeActivity {
             WebView web = getBridge().getWebView();
             if (web != null) { veloBridge = new VeloBridge(this); web.addJavascriptInterface(veloBridge, "VeloAndroid"); }
         } catch (Exception ignored) { }
+        // Android may stop the page's renderer process while the app is in the background (low memory) or if it
+        // crashes. Left alone that closes the whole app ("Velo crashed"). Instead open the app again at once:
+        // chats and messages come from the local cache, so it looks like a normal start.
+        try {
+            getBridge().addWebViewListener(new WebViewListener() {
+                @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                    final long now = System.currentTimeMillis();
+                    final boolean again = now - lastRendererLoss < 8000;      // twice in a row: do not loop
+                    lastRendererLoss = now;
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            try { if (again) finish(); else recreate(); } catch (Throwable ignored) { }
+                        }
+                    });
+                    return true;
+                }
+            });
+        } catch (Throwable ignored) { }
         handleCallIntent(getIntent());
         VeloIncoming.handle(this, getIntent());     // opened by a Velo link or from the Android share sheet
         handleUpdateIntent(getIntent());

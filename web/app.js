@@ -130,14 +130,14 @@ function photoById(id) {
   return '';
 }
 function avatarHTML(id, name, size = 'av-sm') {
-  if (chats[id] && chats[id].isNote) return `<div class="avatar ${size} c4"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg></div>`;
+  if (chats[id] && chats[id].isNote) return `<div class="avatar ${size} has-photo note-av"><img src="icons/my-note.png" alt=""></div>`;
   const src = safeMediaSrc(photoById(id), 'image');
   if (src) return `<div class="avatar ${size} ${avatarClass(id)} has-photo"><img src="${src}" alt=""></div>`;
   return `<div class="avatar ${size} ${avatarClass(id)}">${escapeHTML(initials(name))}</div>`;
 }
 function setAvatar(el, id, name, size = 'av-sm') {
   if (!el) return;
-  if (chats[id] && chats[id].isNote) { el.className = `avatar ${size} c4`; el.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>'; return; }
+  if (chats[id] && chats[id].isNote) { el.className = `avatar ${size} has-photo note-av`; el.innerHTML = '<img src="icons/my-note.png" alt="">'; return; }
   const src = safeMediaSrc(photoById(id), 'image');
   el.className = `avatar ${size} ${avatarClass(id)}${src ? ' has-photo' : ''}`;
   if (src) el.innerHTML = `<img src="${src}" alt="">`; else el.textContent = initials(name);

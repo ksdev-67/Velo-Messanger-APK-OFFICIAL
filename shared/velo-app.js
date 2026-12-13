@@ -4,46 +4,9 @@
    are named velo4*.  Everything here is wrapped so a mistake can never stop the app from starting.
    ============================================================================================== */
 
-/* ---- 1. Instant sending: the bubble shows in the same tick as the Send tap -------------------------------
-   The message is saved with Firestore under a client-made id.  Until Firestore reports it (a few ms later,
-   even offline) a temporary copy with the SAME id shows (clock tick).  When the saved message arrives it
-   replaces the temporary copy, so nothing flickers or doubles.  Messages stay in the database (history,
-   other devices and backups need them) - only the temporary on-screen copy is dropped.                   */
-const velo4Outbox = {};
-function velo4OutboxAdd(ref, res, data) {
-  try {
-    const m = /(?:^|\/)chats\/([^/]+)\/messages$/.exec((ref && ref.path) || '');
-    if (!m || !state.me || !data || data.from !== state.me.uid || data.system) return;
-    const chatId = m[1], chat = chats[chatId];
-    if (!chat) return;
-    const msg = Object.assign({}, data, { id: res.id, ts: Date.now(), _pending: true, _at: Date.now() });
-    (velo4Outbox[chatId] = velo4Outbox[chatId] || []).push(msg);
-    chat.messages = (chat.messages || []).concat([msg]);
-    if (state.currentChatId === chatId) renderThread({ forceScroll: true });
-  } catch (e) { /* the normal path still shows the message */ }
-}
-function velo4OutboxDrop(id) {
-  try {
-    Object.keys(velo4Outbox).forEach((chatId) => {
-      const before = velo4Outbox[chatId].length;
-      velo4Outbox[chatId] = velo4Outbox[chatId].filter((m) => m.id !== id);
-      if (velo4Outbox[chatId].length !== before && chats[chatId]) {
-        chats[chatId].messages = (chats[chatId].messages || []).filter((m) => !(m._pending && m.id === id));
-        if (state.currentChatId === chatId) renderThread();
-      }
-    });
-  } catch (e) { /* ignore */ }
-}
-function velo4OutboxMerge(chatId, msgs) {
-  try {
-    const box = velo4Outbox[chatId];
-    if (!box || !box.length) return msgs;
-    const have = new Set(msgs.map((m) => m.id)), now = Date.now();
-    const keep = box.filter((m) => !have.has(m.id) && now - m._at < 120000);
-    velo4Outbox[chatId] = keep;
-    return keep.length ? msgs.concat(keep).sort((a, b) => a.ts - b.ts) : msgs;
-  } catch (e) { return msgs; }
-}
+/* ---- 1. Sending -------------------------------------------------------------------------------------------
+   Nothing extra here any more: Firestore itself shows a sent message at once from its local copy (clock tick
+   until the server has it, see tickState), and the push to the other person is asked for by pushAfterAdd.    */
 
 /* ---- 2. Opening a chat lands on the last message ----------------------------------------------------------- */
 function velo4StickBottom() {
@@ -249,7 +212,7 @@ function velSelMsgAct(k) {
     confirmAction(n === 1 ? 'Delete message?' : 'Delete ' + n + ' messages?', n === 1 ? 'This removes it for everyone in the chat.' : 'This removes them for everyone in the chat.', async () => {
       let failed = 0;
       for (const id of ids) {
-        try { velo4OutboxDrop(id); await deleteDoc(doc(db, 'chats', chatId, 'messages', id)); } catch (err) { console.error(err); failed++; }
+        try { await deleteDoc(doc(db, 'chats', chatId, 'messages', id)); } catch (err) { console.error(err); failed++; }
       }
       if (failed) toast('Could not delete ' + failed + ' — check your connection.');
     });

@@ -296,16 +296,28 @@ body .toast *, body .biz-toast * { color: inherit !important; }
 .empty-state .ic svg { width: 40px !important; height: 40px !important; }
 
 /* ---- lists on the three tab screens: the last row can always be scrolled clear of the floating bar ----- */
-#chatListBody, #callsListBody, #statusListBody, #screen-main .chat-list, #screen-calls .ph-list, #screen-status .ph-list { padding-bottom: 34px !important; }
+#chatListBody, #callsListBody, #statusListBody, #screen-main .chat-list, #screen-calls .ph-list, #screen-status .ph-list { padding-bottom: 100px !important; }
 
-/* ---- press feedback on every touch (JS adds .vgl-tap / .vgl-tap-soft on pointerdown) ------------------- */
+/* ---- press feedback: exactly ONE animation per touch ----------------------------------------------------
+   Parts that already have their own ":active" press (primary / outline buttons, rows, header icons, FAB ...) keep it.
+   Every other tappable part gets the same soft shrink below.  The "scale" property is used, so it never fights a
+   part's own "transform", and the two can never stack into a double animation.                                    */
 @keyframes vglPop { 0% { transform: scale(1); } 30% { transform: scale(.9); } 66% { transform: scale(1.045); } 100% { transform: scale(1); } }
-@keyframes vglPopSoft { 0% { transform: scale(1); } 35% { transform: scale(.974); } 70% { transform: scale(1.007); } 100% { transform: scale(1); } }
-.vgl-tap { animation: vglPop .36s cubic-bezier(.3,.7,.3,1) both; }
-.vgl-tap-soft { animation: vglPopSoft .32s ease both; }
-button:not(:disabled):active, .btn:active, .icon-btn:active, .hicons span:active, .topbar .actions span:active, .fi:active, .drawer-item:active,
-.sheet-item:active, .fchip:active, .seg button:active, .biz-chip:active, .back:active, .fab:active, .nav-btn:active { filter: brightness(1.14) saturate(1.1); }
-@media (prefers-reduced-motion: reduce) { .vgl-tap, .vgl-tap-soft { animation: none !important; } }
+:where(button, [role="button"], .btn, .icon-btn, .biz-chip, .call-row, .status-row, .channel-row, .starred-row, .info-row, .drawer-item, .fi, .ac-tab, .app-icon-badge,
+       .topbar .actions > span, .acts > span, .hicons > span, .seg button):not(
+  .btn-primary, .btn-outline, .btn-danger, .btn-danger-outline, .btn-ghost, .google-btn, .google-edit-btn, .back, .icon-btn, .nav-btn, .action-row, .chat-row, .sheet-item,
+  .story-react, .call-btn, .fchip, .fab, .biz-b, .biz-ib, .cart-fab, .shop-add, .rx, .rxp-e, .fp-close, .fp-btn, .rs-item, .who-swap, .vp, .vi-x, .vi-tile, .vu-x, .vu-btn, .vx-x,
+  .switch, #sendMsgBtn, .modal-wrap, .overlay, .bubble-row, .rxp-plus, .rxp-dots, .rxp-g, .rxp-tab, .ep-grid button, .iv-bar button, .react-row button, .vsel-bar button, :disabled) {
+  transition: scale .18s cubic-bezier(.2, .8, .3, 1);
+}
+:where(button, [role="button"], .btn, .biz-chip, .drawer-item, .fi, .ac-tab, .app-icon-badge, .topbar .actions > span, .acts > span, .hicons > span, .seg button):not(
+  .btn-primary, .btn-outline, .btn-danger, .btn-danger-outline, .btn-ghost, .google-btn, .google-edit-btn, .back, .icon-btn, .nav-btn, .action-row, .chat-row, .sheet-item,
+  .story-react, .call-btn, .fchip, .fab, .biz-b, .biz-ib, .cart-fab, .shop-add, .rx, .rxp-e, .fp-close, .fp-btn, .rs-item, .who-swap, .vp, .vi-x, .vi-tile, .vu-x, .vu-btn, .vx-x,
+  .switch, #sendMsgBtn, .modal-wrap, .overlay, .bubble-row, .rxp-plus, .rxp-dots, .rxp-g, .rxp-tab, .ep-grid button, .iv-bar button, .react-row button, .vsel-bar button, :disabled):active { scale: .955; }
+:where(.call-row, .status-row, .channel-row, .starred-row, .info-row):not(:disabled):active { scale: .985; }
+.vsel-bar button { transition: scale .15s ease; } .vsel-bar button:active { scale: .9; }
+/* the bottom tab bar has its own animation (sliding pill + icon bounce), so a tab never gets a second one */
+.nav-btn:active { transform: none !important; scale: 1; }
 
 /* ---- bottom tab bar: a glass pill that slides to the chosen tab, the icon bounces, the page glides in ---- */
 .bottom-nav .vgl-pill {
@@ -384,3 +396,6 @@ body[data-eff="light"] .bottom-nav .vgl-pill { background: linear-gradient(160de
 /* ---- KS Velo (profile footer, 4th button): the KS logo ------------------------------------------------- */
 .fi.brand .circ { padding: 0 !important; overflow: hidden; background: transparent !important; display: flex; align-items: center; justify-content: center; box-shadow: none !important; }
 .fi.brand .circ img { width: 100%; height: 100%; object-fit: contain; display: block; }
+
+/* My Note's own picture (a round icon): no backing colour, and nothing to zoom into */
+.avatar.note-av, .profile-head .avatar.note-av { background: none; cursor: default; }

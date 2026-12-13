@@ -1,5 +1,5 @@
 /* velo-glass.js - Liquid Glass behaviour that needs no app data:
-     1) press feedback on every touch            2) bottom tab bar: sliding pill, icon bounce, page glide
+     1) (press feedback lives in velo-glass.css)  2) bottom tab bar: sliding pill, icon bounce, page glide
      3) window.veloThemeSwitch(apply): glowing bubble that reveals the other theme (Dark | Light)           */
 (function () {
   'use strict';
@@ -10,28 +10,7 @@
   /* ---- last touch position (the theme bubble grows from here) ------------------------------------- */
   doc.addEventListener('pointerdown', function (e) { ptr.x = e.clientX; ptr.y = e.clientY; ptr.t = Date.now(); }, true);
 
-  /* ---- 1) press feedback ------------------------------------------------------------------------- */
-  var TAP = 'button, [role="button"], .btn, .nav-btn, .icon-btn, .fab, .fchip, .biz-chip, .chat-row, .call-row, .status-row, .channel-row, .starred-row, ' +
-            '.action-row, .info-row, .drawer-item, .sheet-item, .fi, .hicons > span, .topbar .actions > span, .back, .acts > span, .rxp-e, .ac-tab, .app-icon-badge';
-  var NO = 'input, textarea, select, .switch, .switch *, #sendMsgBtn, .modal-wrap, .overlay, .bubble-row';
-  function tapOf(el) {
-    if (!el || !el.closest) return null;
-    var t = el.closest(TAP);
-    if (!t || t.disabled || t.getAttribute('aria-disabled') === 'true') return null;
-    if (t.matches(NO) || el.closest('.switch')) return null;
-    return t;
-  }
-  doc.addEventListener('pointerdown', function (e) {
-    if (reduce()) return;
-    var t = tapOf(e.target); if (!t) return;
-    var cls = (t.offsetWidth > 220 || t.offsetHeight > 64) ? 'vgl-tap-soft' : 'vgl-tap';
-    t.classList.remove('vgl-tap', 'vgl-tap-soft');
-    void t.offsetWidth;                                   // restart the animation on a quick second tap
-    t.classList.add(cls);
-    var done = function () { t.classList.remove(cls); t.removeEventListener('animationend', done); };
-    t.addEventListener('animationend', done);
-    setTimeout(done, 520);
-  }, true);
+  /* ---- 1) press feedback: pure CSS (velo-glass.css), one animation per touch - nothing to do here -------- */
 
   /* ---- 2) bottom tab bar ------------------------------------------------------------------------- */
   var lastIdx = -1, lastScreen = null;
@@ -74,8 +53,12 @@
   var tabTimer = 0;
   function schedule() { cancelAnimationFrame(tabTimer); tabTimer = requestAnimationFrame(tabbed); }
   function startObserving() {
-    var root = doc.querySelector('.screens') || doc.body;
-    new MutationObserver(schedule).observe(root, { attributes: true, subtree: true, attributeFilter: ['class'] });
+    // Watch only the screens and the bottom-bar buttons (their class says which tab is open), not every element
+    // of every chat - a subtree watch ran this check for each bubble that changed and slowed busy chats down.
+    var mo = new MutationObserver(schedule);
+    var targets = [].slice.call(doc.querySelectorAll('.screens > .screen, .bottom-nav .nav-btn'));
+    if (!targets.length) targets = [doc.querySelector('.screens') || doc.body];
+    targets.forEach(function (t) { mo.observe(t, { attributes: true, attributeFilter: ['class'] }); });
     window.addEventListener('resize', schedule);
     schedule();
   }

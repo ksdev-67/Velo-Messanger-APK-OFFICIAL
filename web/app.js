@@ -328,6 +328,7 @@ const SCREEN_PRERENDER = {
 const mqDesktop = window.matchMedia('(min-width: 980px)');
 function isDesktop() { return false; }   // phone app screen: one phone-sized layout, no desktop layout
 const AUTH_SCREENS = new Set(['screen-welcome', 'screen-login', 'screen-register', 'screen-success']);
+let aboutFrom = '';   // the Welcome / Login / Register screen that opened About (empty = opened from inside the app)
 const RIGHT_PANE = new Set(['screen-chat', 'screen-profile', 'screen-channel-feed', 'screen-empty']);
 let focusScreenId = 'screen-welcome';
 function showScreen(id, opts = {}) {
@@ -338,7 +339,7 @@ function showScreen(id, opts = {}) {
   }
   if (SCREEN_PRERENDER[id]) SCREEN_PRERENDER[id]();
   const direction = opts.direction === 'back' ? 'nav-back' : 'nav-forward';
-  const isAuth = AUTH_SCREENS.has(id);
+  const isAuth = AUTH_SCREENS.has(id) || (id === 'screen-about' && !!aboutFrom);
   const clear = (el) => el.classList.remove('active', 'nav-forward', 'nav-back');
   document.body.classList.toggle('in-app', !isAuth);
   focusScreenId = id;
@@ -3481,9 +3482,11 @@ function openReportBugLink() {
   openExternalLink(REPORT_BUG_URL, 'Report a bug?', 'To report a bug, Velo needs to open ' + REPORT_BUG_URL + ' in a new tab. Do you want to open it now?');
 }
 byId('footHelp').addEventListener('click', openSupportLink);
-byId('footAbout').addEventListener('click', () => showScreen('screen-about'));
-byId('openAboutSettings').addEventListener('click', () => showScreen('screen-about'));
-byId('aboutBack').addEventListener('click', () => goBack('screen-account'));
+function openAbout(from) { aboutFrom = from || ''; showScreen('screen-about'); }
+byId('footAbout').addEventListener('click', () => openAbout(''));
+byId('openAboutSettings').addEventListener('click', () => openAbout(''));
+$$('.about-pill[data-about-from]').forEach(b => b.addEventListener('click', () => openAbout(b.getAttribute('data-about-from'))));   // About (!) on Welcome / Login / Register
+byId('aboutBack').addEventListener('click', () => { const to = aboutFrom || 'screen-account'; aboutFrom = ''; goBack(to); });
 byId('aboutSupport').addEventListener('click', openSupportLink);
 byId('openHelpSettings').addEventListener('click', openSupportLink);
 

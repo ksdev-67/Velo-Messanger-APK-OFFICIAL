@@ -399,3 +399,8 @@ body[data-eff="light"] .bottom-nav .vgl-pill { background: linear-gradient(160de
 
 /* My Note's own picture (a round icon): no backing colour, and nothing to zoom into */
 .avatar.note-av, .profile-head .avatar.note-av { background: none; cursor: default; }
+
+/* ---- About (!) button on the Welcome / Login / Register screens (the press animation comes from the general rule above) ---- */
+button.about-pill { font-family: inherit; cursor: pointer; background: var(--gl-chip, transparent); -webkit-tap-highlight-color: transparent; }
+button.about-pill .about-bang { display: inline-flex; align-items: center; color: var(--accent-1, currentColor); }
+.auth-about-row { margin-top: auto; padding-top: 18px; padding-bottom: 6px; }

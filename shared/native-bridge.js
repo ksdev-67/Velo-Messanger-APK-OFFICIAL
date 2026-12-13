@@ -463,7 +463,7 @@
     return chain.then(function () { return VELO.refreshNotificationPermission(); });
   };
   var PERMS_FLAG = 'velo:nativePermsAsked:v1';
-  function insideApp() { return !!document.querySelector('.screen.active:not(.auth-screen)'); }
+  function insideApp() { return !!document.querySelector('.screen.active:not(.auth-screen)') && !(document.body && !document.body.classList.contains('in-app')); }   // About opened from Welcome / Login / Register is not "inside the app"
   function maybeAskPermissions() {
     if (window.VELO_ASK_PERMISSIONS_ON_START === false || lsGet(PERMS_FLAG)) return;
     var t = setInterval(function () {

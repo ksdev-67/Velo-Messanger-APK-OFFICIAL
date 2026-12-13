@@ -121,9 +121,7 @@
       </button>
       <div class="foot-row">
         <span class="muted">&copy; 2026 - KS Velo</span>
-        <span class="about-pill">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>About
-        </span>
+        <button type="button" class="about-pill" id="welcomeAbout" data-about-from="screen-welcome" aria-label="About Velo">About <span class="about-bang"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 7.5v5.5"/><path d="M12 16.6h.01"/></svg></span></button>
       </div>
     </section>
 
@@ -192,6 +190,7 @@
       <button class="btn-ghost" id="loginBack" style="align-self:flex-start; margin-top:14px;">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>
       </button>
+      <div class="foot-row auth-about-row"><button type="button" class="about-pill" id="loginAbout" data-about-from="screen-login" aria-label="About Velo">About <span class="about-bang"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 7.5v5.5"/><path d="M12 16.6h.01"/></svg></span></button></div>
     </section>
 
     <!-- ================= REGISTER ================= -->
@@ -254,7 +253,7 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
         </button>
       </div>
-      <div class="muted" style="text-align:center; margin-top:16px;">&copy; 2026 - KS Velo</div>
+      <div class="foot-row auth-about-row"><span class="muted">&copy; 2026 - KS Velo</span><button type="button" class="about-pill" id="regAbout" data-about-from="screen-register" aria-label="About Velo">About <span class="about-bang"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 7.5v5.5"/><path d="M12 16.6h.01"/></svg></span></button></div>
     </section>
 
     <!-- ================= SUCCESS ================= -->

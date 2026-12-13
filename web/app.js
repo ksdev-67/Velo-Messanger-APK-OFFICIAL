@@ -1585,6 +1585,7 @@ function loadLiveKit() {
   return lkPromise;
 }
 const callSt = { id: null, peerId: null, kind: 'voice', role: null, room: null, unsub: null, startedAt: 0, timer: null, ring: null, ringTimeout: null, connected: false, muted: false, camOn: false, ended: false, accepted: false, chatId: null };
+window.veloInCall = () => !!(callSt.id || callSt.role);   // the app updater waits while a call is going on
 const CALL_DONE = ['ended', 'declined', 'missed', 'busy', 'cancelled'];
 const callLogKey = () => 'velo:calls:' + (state.me ? state.me.uid : '');
 function loadCallLog() {

@@ -19,7 +19,7 @@ on:
         type: boolean
         default: true
       app_version:
-        description: "App version for this APK (for example 4.0.1). The app updates itself when a Velo-Updates release with a newer version has this APK."
+        description: "App version for this APK (for example 4.0.0). File updates are releases in Velo-Updates with a newer version (4.0.1, ...); only a new APK needs this."
         type: string
         default: "4.0.0"
   push:
@@ -194,6 +194,27 @@ jobs:
           ls -lh dist
           test -n "$(ls dist/*.apk 2>/dev/null)" || { echo "::error::No APK was produced"; exit 1; }
 
+      - name: Collect the web files (a pack for file updates)
+        run: |
+          python3 - <<'PY'
+          import os, zipfile
+          V = os.environ['APP_VERSION']; P = os.environ['FILE_PREFIX']
+          src = 'android/app/src/main/assets/public'
+          skip = {'native-bridge.js', 'cordova.js', 'cordova_plugins.js', 'capacitor.config.json', 'capacitor.plugins.json'}
+          out = 'dist/%s-web-files-v%s.zip' % (P, V)
+          n = 0
+          with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+              for d, _, fs in os.walk(src):
+                  for f in sorted(fs):
+                      full = os.path.join(d, f)
+                      rel = os.path.relpath(full, src).replace(os.sep, '/')
+                      if rel in skip: continue
+                      z.write(full, rel.replace('/', '__'))      # icons/my-note.png is saved as icons__my-note.png (the name a release file needs)
+                      n += 1
+          print('web files in the zip:', n)
+          PY
+          ls -lh dist
+
       - name: Check the APK (package, permissions, signature)
         run: |
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
@@ -223,4 +244,6 @@ jobs:
           body: |
             **Velo Messenger** for Android - package `ks.dev.velomsg.app`, build ${{ github.run_number }}.
             Download the `.apk` below, open it on your phone and allow "Install unknown apps" when asked.
-          files: dist/*.apk
+          files: |
+            dist/*.apk
+            dist/*.zip

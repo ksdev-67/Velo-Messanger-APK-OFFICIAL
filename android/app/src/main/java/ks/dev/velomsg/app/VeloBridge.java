@@ -356,9 +356,9 @@ public class VeloBridge {
     @JavascriptInterface
     public boolean backupCancelled() { return VeloBackupService.cancelled; }
 
-    // ---------------- self-update from GitHub Releases (VeloUpdater / VeloRelease) ----------------
+    // ---------------- file updates from GitHub Releases (VeloUpdater / VeloRelease) ----------------
 
-    /** JSON: {app, apk, last, result, state, progress, checking, available, ready, canInstall, releases[]} */
+    /** JSON: {app, apk, version, last, result, state, applyAt, applyVer, heldVer, heldAt, canNow, nowVer, releases[]} */
     @JavascriptInterface
     public String updateStatus() { return VeloUpdater.statusJson(act); }
 
@@ -366,19 +366,23 @@ public class VeloBridge {
     @JavascriptInterface
     public boolean updateCheckNow() { return VeloUpdater.checkAsync(act, true); }
 
-    /** "Download": fetches the newest release's APK now (any network, because the person asked) */
+    /** "Update now": switches to the files that are waiting (also those scheduled for later). Returns "" or a message for the person. */
     @JavascriptInterface
-    public boolean updateDownloadNow() { return VeloUpdater.downloadAsync(act); }
+    public String updateApplyNow() { return VeloUpdater.applyNow(act); }
 
-    /** "Install now": starts Android's installer. Returns "" when it started, otherwise a message for the person. */
+    /** the page started fine with the new files: they are trusted now */
     @JavascriptInterface
-    public String updateInstallNow() { return VeloUpdater.install(act, true); }
+    public void updateBooted() { VeloUpdater.booted(act); }
 
-    /** the version that is installed, e.g. "4.0.0" */
+    /** the version of the screens that are shown now, e.g. "4.0.1" */
     @JavascriptInterface
     public String getWebVersion() { return VeloUpdater.webVersion(act); }
 
-    /** true once when a "Velo update ready" notification opened the app: the page then shows App Updates */
+    /** the version that was just switched to (given once), or "" */
+    @JavascriptInterface
+    public String takeJustUpdated() { return VeloUpdater.takeJustUpdated(act); }
+
+    /** true once when the "New update of Velo available" notification opened the app: the page then shows App Updates */
     @JavascriptInterface
     public boolean takeOpenUpdates() { boolean v = VeloUpdater.openUpdatesPending; VeloUpdater.openUpdatesPending = false; return v; }
 }

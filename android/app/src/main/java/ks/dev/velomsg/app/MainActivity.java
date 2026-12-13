@@ -23,9 +23,10 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        VeloUpdater.cleanup(this);              // remove finished / leftover update files
+        VeloUpdater.boot(this);                 // decides which web files the page loads: the updated ones, or the ones inside the APK
         super.onCreate(savedInstanceState);
-        VeloUpdater.schedule(this);             // look at the Velo-Updates releases every 12 hours
+        VeloUpdater.attach(this);
+        VeloUpdater.schedule(this);             // look at the Velo-Updates releases every 3 hours (files only, no APK)
         VeloNotify.ensureChannels(this);
         try {
             WebView web = getBridge().getWebView();
@@ -68,31 +69,19 @@ public class MainActivity extends BridgeActivity {
         } catch (Exception ignored) { }
     }
 
-    // "in use" heartbeat for the self-update: a downloaded update is only installed after 2 minutes of not using the app
-    private final android.os.Handler useBeat = new android.os.Handler(android.os.Looper.getMainLooper());
-    private final Runnable useTick = new Runnable() {
-        @Override public void run() {
-            try { VeloUpdater.markUsed(MainActivity.this); } catch (Throwable ignored) { /* never block the app */ }
-            useBeat.postDelayed(this, 20000);
-        }
-    };
-
     @Override
     public void onResume() {
         super.onResume();
         VeloNotify.foreground = true;
-        useBeat.removeCallbacks(useTick);
-        useBeat.post(useTick);
-        VeloUpdater.onEnter(this);
-        VeloUpdater.maybeCheck(this);
+        VeloUpdater.attach(this);
+        VeloUpdater.onResume(this);             // looks at the releases now and then, and watches the clock for a scheduled update
         pokePage();
     }
 
     @Override
     public void onPause() {
         VeloNotify.foreground = false;
-        useBeat.removeCallbacks(useTick);
-        try { VeloUpdater.onLeave(this); } catch (Throwable ignored) { /* never block the app */ }
+        try { VeloUpdater.onPause(); } catch (Throwable ignored) { /* never block the app */ }
         super.onPause();
     }
 
@@ -119,10 +108,11 @@ public class MainActivity extends BridgeActivity {
             // a backup runs inside the page, so it cannot go on once the app is closed
             if (VeloBackupService.running) VeloBackupService.end(this, false, "Velo was closed before the backup finished. Open Velo and back up again.");
         } catch (Throwable ignored) { }
+        try { VeloUpdater.detach(this); } catch (Throwable ignored) { }
         super.onDestroy();
     }
 
-    /** the "Velo update ready" notification opened the app: the page shows App Updates */
+    /** the "New update of Velo available" notification opened the app: the page shows App Updates */
     private void handleUpdateIntent(Intent intent) {
         try {
             if (intent != null && intent.getBooleanExtra(VeloUpdater.EXTRA_OPEN, false)) {

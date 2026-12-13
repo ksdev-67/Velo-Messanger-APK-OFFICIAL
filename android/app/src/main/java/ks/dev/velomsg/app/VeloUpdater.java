@@ -8,15 +8,15 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
-import android.content.pm.PackageInstaller;
-import android.content.pm.PackageManager;
-import android.content.pm.Signature;
-import android.net.ConnectivityManager;
-import android.net.Uri;
+import android.content.res.AssetManager;
 import android.os.Build;
-import android.provider.Settings;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
+import android.webkit.ValueCallback;
+import android.webkit.WebView;
 import androidx.work.Constraints;
+import androidx.work.Data;
 import androidx.work.ExistingPeriodicWorkPolicy;
 import androidx.work.ExistingWorkPolicy;
 import androidx.work.NetworkType;
@@ -24,35 +24,57 @@ import androidx.work.OneTimeWorkRequest;
 import androidx.work.PeriodicWorkRequest;
 import androidx.work.WorkManager;
 import java.io.File;
-import java.io.FileInputStream;
+import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Android side of the self-update (see VeloRelease for the rules).
+ * Android side of the file updates (see VeloRelease for the rules).
  *
- * Every 12 hours (and when the app is opened) the app reads the releases of ksdev-67/Velo-Updates. A release whose tag / title / APK name says
- * "Messenger" or "Business" is for that app; its title is the version and its description is the "New Things". When the version is newer than
- * the installed one, the APK is downloaded on Wi-Fi, checked (same app, same signature, newer) and kept. It is installed by itself once the app
- * was not used for 2 minutes (Android may still ask for one tap on "Install"), or at once when the person taps Install.
+ * The app reads the releases of ksdev-67/Velo-Updates (when it is opened, every 30 minutes while it is open, and every 3 hours in the
+ * background). A release whose tag / title says "Messenger" or "Business" is for that app; its title is the version, its description is the
+ * "New Things", and the files attached to it are the web files that changed. NO APK is downloaded or installed.
+ *
+ *  1. The files are saved quietly (no question, any network).
+ *  2. When the release is due (at once, or at the "at" time of update.json / "Update at:" in its description) the app posts the notification
+ *     "New update of Velo available" and starts a 14 second countdown (also shown inside the app).
+ *  3. After 14 seconds the app builds on its own files: a copy of the files inside the APK with only the new files replaced, and loads it.
+ *     A call that is going on is never cut: the switch waits until it is over.
+ *  4. If the new files do not start, the previous ones are put back (see boot / rollback). A newly installed APK always wins over saved files.
  */
 final class VeloUpdater {
     private static final String PREFS = "velo_upd";
-    private static final String OLD_PREFS = "velo_ota";                    // the earlier web-files updater (4.0.0 test builds)
+    private static final String OLD_PREFS = "velo_ota";                    // earlier updaters
     private static final String CAP_PREFS = "CapWebViewSettings";          // where Capacitor keeps the folder it loads the web files from
     private static final String CAP_KEY = "serverBasePath";
-    static final String CHANNEL = "velo_updates";
-    static final String ACTION = "ks.dev.velomsg.app.UPDATE_INSTALL_STATUS";
+    static final String CHANNEL = "velo_app_update";
+    private static final String OLD_CHANNEL = "velo_updates";
     static final String EXTRA_OPEN = "velo_open_updates";
+    private static final int NOTE_ID = 7001;
+    private static final int MAX_TRIES = 2;                                // a new version that did not start this many times is put back
     private static final Object LOCK = new Object();
-    private static volatile boolean checking = false, downloading = false;
+
+    private static volatile boolean checking = false, saving = false;
     private static volatile int progress = 0;
     static volatile boolean openUpdatesPending = false;
+    private static volatile WeakReference<MainActivity> screen = new WeakReference<MainActivity>(null);
+    private static final Handler ui = new Handler(Looper.getMainLooper());
+    private static Runnable ticker = null;
+
+    // the releases that were read last time (parsed again only when the saved list changed)
+    private static List<VeloRelease.Rel> memRels = null;
+    private static long memStamp = -1;
 
     private VeloUpdater() { }
 
@@ -63,9 +85,9 @@ final class VeloUpdater {
     private static void put(Context c, String k, String v) {
         SharedPreferences.Editor e = sp(c).edit();
         if (v == null || v.isEmpty()) e.remove(k); else e.putString(k, v);
-        e.apply();
+        e.commit();
     }
-    private static void putLong(Context c, String k, long v) { sp(c).edit().putLong(k, v).apply(); }
+    private static void putLong(Context c, String k, long v) { if (v == 0) sp(c).edit().remove(k).commit(); else sp(c).edit().putLong(k, v).commit(); }
     private static void log(String m) { Log.i("VeloUpdate", m); }
 
     static String appKey(Context c) { return c.getPackageName().endsWith(".velomsg.app") ? "velomsg" : "velobs"; }
@@ -83,423 +105,636 @@ final class VeloUpdater {
         } catch (Throwable t) { return 0; }
     }
 
-    private static boolean unmetered(Context c) {
-        try {
-            ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
-            return cm != null && cm.getActiveNetworkInfo() != null && cm.getActiveNetworkInfo().isConnected() && !cm.isActiveNetworkMetered();
-        } catch (Throwable t) { return false; }
+    /** the version of the screens the app shows now: the updated files when there are some, otherwise the version of the APK */
+    static String webVersion(Context c) {
+        String v = get(c, "applied");
+        return v.isEmpty() || VeloRelease.cmp(v, installedVersion(c)) <= 0 ? installedVersion(c) : v;
     }
 
-    private static File dir(Context c) { return new File(c.getApplicationContext().getFilesDir(), "velo-update"); }
+    private static File root(Context c) { return new File(c.getApplicationContext().getFilesDir(), "velo-web"); }
+    private static File cache(Context c) { return new File(c.getApplicationContext().getFilesDir(), "velo-web-files"); }
 
-    private static boolean canInstall(Context c) {
-        try { return Build.VERSION.SDK_INT < 26 || c.getPackageManager().canRequestPackageInstalls(); } catch (Throwable t) { return true; }
+    private static void setBasePath(Context c, String path) {
+        c.getApplicationContext().getSharedPreferences(CAP_PREFS, Context.MODE_PRIVATE).edit().putString(CAP_KEY, path == null ? "" : path).commit();
     }
 
-    // ------------------------------------------------------------------ app start / use
-    /** first thing when the app starts: removes finished or leftover update files, and any earlier web-files update (the APK carries the screens now) */
-    static void cleanup(Context c) {
+    private static boolean csvHas(String csv, String x) {
+        if (csv == null || csv.isEmpty() || x == null || x.isEmpty()) return false;
+        for (String s : csv.split(",")) if (s.equals(x)) return true;
+        return false;
+    }
+
+    private static void deleteTree(File f) { VeloRelease.deleteTree(f); }
+
+    private static MainActivity activity() {
+        MainActivity a = screen.get();
+        return (a == null || a.isFinishing() || a.isDestroyed()) ? null : a;
+    }
+
+    // ------------------------------------------------------------------ app start
+    /** first thing in MainActivity.onCreate (before the page loads): decides which folder the page is loaded from */
+    static void boot(Context c) {
         try {
-            SharedPreferences.Editor e = c.getApplicationContext().getSharedPreferences(CAP_PREFS, Context.MODE_PRIVATE).edit();
-            e.putString(CAP_KEY, "");
-            e.commit();
-            c.getApplicationContext().getSharedPreferences(OLD_PREFS, Context.MODE_PRIVATE).edit().clear().apply();
-            deleteTree(new File(c.getApplicationContext().getFilesDir(), "velo-ota"));
-        } catch (Throwable ignored) { /* never block the app */ }
-        try {
-            String ready = get(c, "readyVer");
-            String inst = installedVersion(c);
-            if (!ready.isEmpty() && VeloRelease.cmp(ready, inst) <= 0) {          // the update is in: its file is not needed any more
-                clearReady(c);
-                put(c, "result", "Updated to version " + inst + ".");
-                sp(c).edit().remove("installing").apply();
+            Context a = c.getApplicationContext();
+            // earlier updaters: the web-files test updater and the APK updater
+            if (a.getSharedPreferences(OLD_PREFS, Context.MODE_PRIVATE).getAll().size() > 0) a.getSharedPreferences(OLD_PREFS, Context.MODE_PRIVATE).edit().clear().commit();
+            deleteTree(new File(a.getFilesDir(), "velo-ota"));
+            deleteTree(new File(a.getFilesDir(), "velo-update"));
+            if (!get(a, "rel").isEmpty() || !get(a, "readyFile").isEmpty()) {      // keys of the APK updater
+                SharedPreferences.Editor e = sp(a).edit();
+                for (String k : new String[]{"rel", "readyFile", "readyVer", "autoTried", "installing", "used", "bad"}) e.remove(k);
+                e.commit();
             }
-            File d = dir(c);
-            File[] fs = d.listFiles();
-            String keep = get(c, "readyFile");
-            if (fs != null) for (File f : fs) if (!f.getName().equals(keep) || keep.isEmpty()) f.delete();
+            // a newly installed APK carries the newest files itself: saved update files are dropped
+            long code = installedCode(a);
+            if (num(a, "apkCode") != code) { dropOverlay(a); putLong(a, "apkCode", code); }
+            String applied = get(a, "applied");
+            if (!applied.isEmpty() && VeloRelease.cmp(applied, installedVersion(a)) <= 0) dropOverlay(a);
+            // a new version is "on trial" until the page says it started; if it does not start MAX_TRIES times, the previous one is put back
+            if ("1".equals(get(a, "trial"))) {
+                long n = num(a, "trials") + 1;
+                putLong(a, "trials", n);
+                if (n > MAX_TRIES) rollback(a);
+            }
+            if (num(a, "applyAt") > 0 && System.currentTimeMillis() >= num(a, "applyAt")) switchNow(a);   // the 14 seconds ended while the app was closed
+            String live = get(a, "live");
+            File dir = live.isEmpty() ? null : new File(root(a), live);
+            if (dir != null && new File(dir, "index.html").isFile()) setBasePath(a, dir.getAbsolutePath());
+            else {
+                if (!live.isEmpty()) { put(a, "live", ""); put(a, "applied", ""); put(a, "appliedSig", ""); }
+                setBasePath(a, "");
+            }
+            tidy(a);
+        } catch (Throwable t) {
+            try { setBasePath(c, ""); } catch (Throwable ignored) { /* the APK's own files are used */ }
+        }
+    }
+
+    private static void dropOverlay(Context a) {
+        deleteTree(root(a));
+        deleteTree(cache(a));
+        SharedPreferences.Editor e = sp(a).edit();
+        for (String k : new String[]{"live", "prev", "prevApplied", "prevSig", "applied", "appliedSig", "readyDir", "readyVer", "readySig", "trial", "trials", "applyAt", "applyVer", "bad", "justUpdated"}) e.remove(k);
+        e.commit();
+        setBasePath(a, "");
+    }
+
+    /** the new files did not start: the previous ones (or the APK's own) are used again */
+    private static void rollback(Context a) {
+        String badSig = get(a, "appliedSig"), badVer = get(a, "applied"), badDir = get(a, "live");
+        String bad = get(a, "bad");
+        if (!badSig.isEmpty() && !csvHas(bad, badSig)) put(a, "bad", bad.isEmpty() ? badSig : bad + "," + badSig);
+        String prev = get(a, "prev");
+        boolean ok = !prev.isEmpty() && new File(new File(root(a), prev), "index.html").isFile();
+        put(a, "live", ok ? prev : "");
+        put(a, "applied", ok ? get(a, "prevApplied") : "");
+        put(a, "appliedSig", ok ? get(a, "prevSig") : "");
+        for (String k : new String[]{"prev", "prevApplied", "prevSig", "trial", "trials", "applyAt", "applyVer"}) put(a, k, "");
+        if (!badDir.isEmpty() && !badDir.equals(prev)) deleteTree(new File(root(a), badDir));
+        put(a, "result", "Update " + badVer + " did not start, so the previous version was put back.");
+        log("rolled back " + badVer);
+    }
+
+    /** removes folders that are not in use any more */
+    private static void tidy(Context a) {
+        File[] all = root(a).listFiles();
+        if (all == null) return;
+        String live = get(a, "live"), ready = get(a, "readyDir"), prev = "1".equals(get(a, "trial")) ? get(a, "prev") : "";
+        for (File f : all) {
+            String n = f.getName();
+            if (n.equals(live) || n.equals(ready) || n.equals(prev)) continue;
+            deleteTree(f);
+        }
+    }
+
+    /** the page started with the new files: they are trusted now and the older folder can go */
+    static void booted(Context a) {
+        try {
+            if (!"1".equals(get(a, "trial"))) return;
+            for (String k : new String[]{"trial", "trials", "prev", "prevApplied", "prevSig"}) put(a, k, "");
+            tidy(a);
+        } catch (Throwable ignored) { /* nothing to do */ }
+    }
+
+    // ------------------------------------------------------------------ the screen that is open
+    static void attach(MainActivity a) { screen = new WeakReference<MainActivity>(a); }
+    static void detach(MainActivity a) { if (screen.get() == a) screen = new WeakReference<MainActivity>(null); }
+
+    /** the app is in front: look at the releases now and then, and watch the clock for a scheduled update */
+    static void onResume(final Context c) {
+        try {
+            maybeCheck(c);
+            evaluateAsync(c);
+            if (ticker != null) ui.removeCallbacks(ticker);
+            if (num(c, "applyAt") > 0) scheduleFinish(c.getApplicationContext(), num(c, "applyAt"));    // the app was reopened during the 14 seconds
+            ticker = new Runnable() {
+                @Override public void run() {
+                    try { evaluateAsync(c); if (VeloRelease.due(num(c, "last"), num(c, "lastTry"), System.currentTimeMillis())) checkAsync(c, false); } catch (Throwable ignored) { /* never block the app */ }
+                    ui.postDelayed(this, 15000);
+                }
+            };
+            ui.postDelayed(ticker, 15000);
         } catch (Throwable ignored) { /* never block the app */ }
     }
 
-    private static void deleteTree(File f) {
-        if (f == null || !f.exists()) return;
-        File[] kids = f.listFiles();
-        if (kids != null) for (File k : kids) deleteTree(k);
-        f.delete();
-    }
+    static void onPause() { try { if (ticker != null) ui.removeCallbacks(ticker); ticker = null; } catch (Throwable ignored) { } }
 
-    private static void clearReady(Context c) {
-        String name = get(c, "readyFile");
-        if (!name.isEmpty()) new File(dir(c), name).delete();
-        put(c, "readyVer", "");
-        put(c, "readyFile", "");
-    }
-
-    /** the app is open / was just used: an update must wait 2 minutes after this */
-    static void markUsed(Context c) { putLong(c, "used", System.currentTimeMillis()); }
-
-    /** the app came to the front: nothing may be installed under the person's hands */
-    static void onEnter(Context c) {
-        markUsed(c);
-        try { WorkManager.getInstance(c.getApplicationContext()).cancelUniqueWork("velo-install"); } catch (Throwable ignored) { }
-    }
-
-    /** the app was left: a downloaded update is installed 2 minutes from now (if the app is still not in use) */
-    static void onLeave(Context c) {
-        markUsed(c);
-        try { if (hasReady(c)) scheduleInstall(c, VeloRelease.IDLE_BEFORE_INSTALL_MS + 5000); } catch (Throwable ignored) { }
-    }
-
-    static String webVersion(Context c) { return installedVersion(c); }
-
-    // ------------------------------------------------------------------ checking
-    /** a check on a background thread ("Check now" passes force = true) */
-    static boolean checkAsync(final Context c, final boolean force) {
-        if (checking) return false;
-        Thread t = new Thread(new Runnable() { public void run() { check(c.getApplicationContext(), force); } }, "velo-update-check");
-        t.setDaemon(true);
-        t.start();
-        return true;
-    }
-
-    /** when the app comes to the front: look for a new release if the last look was 12+ hours ago */
+    // ------------------------------------------------------------------ looking at GitHub
     static void maybeCheck(Context c) {
         try { if (VeloRelease.due(num(c, "last"), num(c, "lastTry"), System.currentTimeMillis())) checkAsync(c, false); } catch (Throwable ignored) { /* never block the app */ }
     }
 
-    static void check(Context c, boolean force) {
-        synchronized (LOCK) { if (checking) return; checking = true; }
-        try {
-            long now = System.currentTimeMillis();
-            if (!force && !VeloRelease.due(num(c, "last"), num(c, "lastTry"), now)) return;
-            putLong(c, "lastTry", now);
-            List<VeloRelease.Rel> list;
-            try {
-                list = VeloRelease.parseReleases(VeloRelease.fetch(VeloRelease.api), appKey(c));
-            } catch (IOException e) {
-                put(c, "result", "Could not reach GitHub (" + e.getMessage() + "). Velo will try again later.");
-                log("check failed: " + e.getMessage());
-                return;
-            }
-            saveList(c, list);
-            putLong(c, "last", System.currentTimeMillis());
-            putLong(c, "lastTry", 0);
-            VeloRelease.Rel best = VeloRelease.newestWithApk(list);
-            String inst = installedVersion(c);
-            if (best == null || !VeloRelease.isNewer(best.version, inst)) { put(c, "result", ""); return; }
-            if (hasReady(c) && best.version.equals(get(c, "readyVer"))) { scheduleInstallIfIdle(c); return; }
-            if (isBad(c, best)) return;
-            if (unmetered(c)) downloadAndStage(c, best);
-            else put(c, "result", "Version " + best.version + " is available. It downloads on Wi-Fi, or tap Download.");
-        } finally { checking = false; }
-    }
-
-    private static boolean isBad(Context c, VeloRelease.Rel r) { return (r.version + "|" + r.apkId).equals(get(c, "bad")); }
-
-    private static void saveList(Context c, List<VeloRelease.Rel> list) {
-        try {
-            JSONArray a = new JSONArray();
-            int from = Math.max(0, list.size() - 40);
-            for (int i = from; i < list.size(); i++) {
-                VeloRelease.Rel r = list.get(i);
-                JSONObject o = new JSONObject();
-                o.put("v", r.version);
-                o.put("title", r.title);
-                o.put("notes", r.notes.length() > 4000 ? r.notes.substring(0, 4000) : r.notes);
-                o.put("date", r.date);
-                o.put("size", r.apkSize);
-                o.put("id", r.apkId);
-                o.put("url", r.apkUrl);
-                o.put("name", r.apkName);
-                o.put("digest", r.digest);
-                a.put(o);
-            }
-            put(c, "rel", a.toString());
-        } catch (Throwable ignored) { /* the old list stays */ }
-    }
-
-    private static VeloRelease.Rel newestSaved(Context c) {
-        VeloRelease.Rel best = null;
-        try {
-            JSONArray a = new JSONArray(get(c, "rel").isEmpty() ? "[]" : get(c, "rel"));
-            for (int i = 0; i < a.length(); i++) {
-                JSONObject o = a.getJSONObject(i);
-                VeloRelease.Rel r = new VeloRelease.Rel();
-                r.version = o.optString("v");
-                r.title = o.optString("title");
-                r.apkSize = o.optLong("size");
-                r.apkId = o.optLong("id");
-                r.apkUrl = o.optString("url");
-                r.apkName = o.optString("name");
-                r.digest = o.optString("digest");
-                if (r.hasApk() && (best == null || VeloRelease.cmp(r.version, best.version) > 0)) best = r;
-            }
-        } catch (Throwable ignored) { }
-        return best;
-    }
-
-    // ------------------------------------------------------------------ downloading
-    /** "Download" button: any network, because the person asked */
-    static boolean downloadAsync(final Context c) {
-        if (downloading || checking) return false;
-        final VeloRelease.Rel best = newestSaved(c);
-        if (best == null || !VeloRelease.isNewer(best.version, installedVersion(c))) return false;
-        Thread t = new Thread(new Runnable() { public void run() { downloadAndStage(c.getApplicationContext(), best); } }, "velo-update-download");
+    /** a look at the releases on a background thread. Returns false when one is already running. */
+    static boolean checkAsync(final Context c, final boolean force) {
+        synchronized (LOCK) { if (checking) return false; }
+        Thread t = new Thread(new Runnable() { public void run() { check(c, force); } }, "velo-update-check");
         t.setDaemon(true);
         t.start();
         return true;
     }
 
-    private static void downloadAndStage(Context c, VeloRelease.Rel r) {
-        synchronized (LOCK) { if (downloading) return; downloading = true; }
-        progress = 0;
+    private static File releasesFile(Context a) { return new File(new File(a.getFilesDir(), "velo-web-info"), "releases.json"); }
+    private static File controlsFile(Context a) { return new File(new File(a.getFilesDir(), "velo-web-info"), "controls.json"); }
+
+    private static void writeAtomic(File f, String text) throws IOException {
+        File dir = f.getParentFile();
+        if (dir != null && !dir.isDirectory()) dir.mkdirs();
+        File tmp = new File(f.getPath() + ".tmp");
+        OutputStream os = new FileOutputStream(tmp);
+        try { os.write(text.getBytes("UTF-8")); } finally { os.close(); }
+        if (f.exists()) f.delete();
+        if (!tmp.renameTo(f)) throw new IOException("could not save " + f.getName());
+    }
+
+    private static Map<Long, String> loadControls(Context a) {
+        Map<Long, String> m = new HashMap<Long, String>();
         try {
-            put(c, "result", "");
-            File f;
-            try {
-                f = VeloRelease.download(r, dir(c), new VeloRelease.Progress() {
-                    public void on(long done, long total) { progress = total > 0 ? (int) Math.min(99, done * 100 / total) : 0; }
-                });
-            } catch (IOException e) {
-                put(c, "result", "Download failed: " + e.getMessage() + ". Velo will try again later.");
-                log("download failed: " + e.getMessage());
-                return;
-            }
-            String problem = validate(c, f, r);
-            if (problem != null) {
-                f.delete();
-                put(c, "bad", r.version + "|" + r.apkId);
-                put(c, "result", problem);
-                log("rejected: " + problem);
-                return;
-            }
-            put(c, "bad", "");
-            put(c, "readyVer", r.version);
-            put(c, "readyFile", f.getName());
-            put(c, "autoTried", "");
-            progress = 100;
-            put(c, "result", "Version " + r.version + " is downloaded.");
-            scheduleInstallIfIdle(c);
-        } finally { downloading = false; }
+            File f = controlsFile(a);
+            if (!f.isFile()) return m;
+            JSONObject o = new JSONObject(VeloRelease.readText(f, 1024 * 1024));
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) { String k = it.next(); try { m.put(Long.parseLong(k), o.getString(k)); } catch (Throwable ignored) { } }
+        } catch (Throwable ignored) { /* none yet */ }
+        return m;
     }
 
-    /** null when the file is fine, otherwise what is wrong with it */
-    @SuppressWarnings("deprecation")
-    private static String validate(Context c, File f, VeloRelease.Rel r) {
+    private static void saveControls(Context a, Map<Long, String> m, List<VeloRelease.Rel> keep) {
         try {
-            PackageManager pm = c.getPackageManager();
-            int flags = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
-            PackageInfo info = pm.getPackageArchiveInfo(f.getAbsolutePath(), flags);
-            if (info == null) return "The file in release " + r.version + " is not a valid APK.";
-            if (!c.getPackageName().equals(info.packageName)) return "The APK in release " + r.version + " is for " + info.packageName + ", not for this app. Check that it is the right APK (" + (appKey(c).equals("velomsg") ? "Messenger" : "Business") + ").";
-            long code = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
-            String inst = installedVersion(c);
-            if (info.versionName != null && VeloRelease.parse(info.versionName) != null && VeloRelease.cmp(info.versionName, inst) <= 0)
-                return "The APK in release " + r.version + " says it is still version " + info.versionName + ". Build it as " + r.version + " (Run workflow > app_version) and upload that APK.";
-            if (code <= installedCode(c)) return "The APK in release " + r.version + " (build " + code + ") is not newer than the one on this phone (build " + installedCode(c) + "). Build it again so it gets a higher build number.";
-            if (!sameSigner(c, info, flags)) return "The APK in release " + r.version + " is signed with a different key, so Android would refuse it. Build it from the same repository.";
-            return null;
-        } catch (Throwable t) {
-            return null;                                   // cannot judge here: Android checks all of this again when installing
-        }
+            JSONObject o = new JSONObject();
+            for (VeloRelease.Rel r : keep) if (r.ctlId != 0 && m.containsKey(r.ctlId)) o.put(String.valueOf(r.ctlId), m.get(r.ctlId));
+            writeAtomic(controlsFile(a), o.toString());
+        } catch (Throwable ignored) { /* looked at again next time */ }
     }
 
-    @SuppressWarnings("deprecation")
-    private static boolean sameSigner(Context c, PackageInfo apk, int flags) {
+    /** the saved releases for this app (no network) */
+    private static synchronized List<VeloRelease.Rel> releases(Context a) {
+        File f = releasesFile(a), cf = controlsFile(a);
+        long stamp = (f.isFile() ? f.lastModified() + f.length() : 0) * 31 + (cf.isFile() ? cf.lastModified() + cf.length() : 0);
+        if (memRels != null && stamp == memStamp) return memRels;
+        List<VeloRelease.Rel> out = new ArrayList<VeloRelease.Rel>();
         try {
-            PackageInfo cur = c.getPackageManager().getPackageInfo(c.getPackageName(), flags);
-            Signature[] a = signers(apk), b = signers(cur);
-            if (a == null || b == null || a.length == 0 || b.length == 0) return true;      // cannot tell: Android checks it when installing
-            for (Signature x : a) for (Signature y : b) if (x.equals(y)) return true;
-            return false;
-        } catch (Throwable t) { return true; }
+            if (f.isFile()) out = VeloRelease.parseReleases(VeloRelease.readText(f, VeloRelease.MAX_JSON), appKey(a), loadControls(a), TimeZone.getDefault());
+        } catch (Throwable ignored) { /* nothing saved yet */ }
+        memRels = out;
+        memStamp = stamp;
+        return out;
     }
 
-    @SuppressWarnings("deprecation")
-    private static Signature[] signers(PackageInfo p) {
-        if (Build.VERSION.SDK_INT >= 28) {
-            if (p.signingInfo == null) return null;
-            return p.signingInfo.hasMultipleSigners() ? p.signingInfo.getApkContentsSigners() : p.signingInfo.getSigningCertificateHistory();
-        }
-        return p.signatures;
-    }
-
-    // ------------------------------------------------------------------ installing
-    static boolean hasReady(Context c) {
-        String name = get(c, "readyFile"), ver = get(c, "readyVer");
-        if (name.isEmpty() || ver.isEmpty()) return false;
-        if (!VeloRelease.isNewer(ver, installedVersion(c))) return false;
-        return new File(dir(c), name).isFile();
-    }
-
-    private static void scheduleInstallIfIdle(Context c) {
-        long used = num(c, "used"), now = System.currentTimeMillis();
-        long wait = VeloRelease.idleEnough(used, now) ? 5000 : (VeloRelease.IDLE_BEFORE_INSTALL_MS - (now - used) + 5000);
-        scheduleInstall(c, wait);
-    }
-
-    static void scheduleInstall(Context c, long delayMs) {
+    /** Looks at the releases, saves the files of newer ones (quietly), then decides if something is due. Runs on a background thread. */
+    static void check(Context c, boolean force) {
+        final Context a = c.getApplicationContext();
+        synchronized (LOCK) { if (checking) return; checking = true; }
         try {
-            OneTimeWorkRequest req = new OneTimeWorkRequest.Builder(VeloInstallWorker.class).setInitialDelay(Math.max(1000, delayMs), TimeUnit.MILLISECONDS).build();
-            WorkManager.getInstance(c.getApplicationContext()).enqueueUniqueWork("velo-install", ExistingWorkPolicy.REPLACE, req);
-        } catch (Throwable ignored) { /* the person can still tap Install */ }
-    }
-
-    /** the 2-minute install job runs this: installs only when the app really was not used for 2 minutes */
-    static void installIfIdle(Context c) {
-        if (!hasReady(c)) return;
-        long used = num(c, "used"), now = System.currentTimeMillis();
-        if (!VeloRelease.idleEnough(used, now)) { scheduleInstall(c, VeloRelease.IDLE_BEFORE_INSTALL_MS - (now - used) + 5000); return; }
-        String ver = get(c, "readyVer");
-        if (ver.equals(get(c, "autoTried"))) return;               // tried once by itself: after that only when the person taps Install
-        put(c, "autoTried", ver);
-        install(c, false);
-    }
-
-    /** Install: starts Android's installer with the downloaded APK. Returns "" when it started, otherwise what the person should know. */
-    static String install(Context c, boolean fromUser) {
-        final Context app = c.getApplicationContext();
-        try {
-            if (!hasReady(app)) return "There is no downloaded update to install.";
-            if (!canInstall(app)) {
-                if (fromUser) {
-                    try {
-                        Intent s = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + app.getPackageName()));
-                        s.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                        app.startActivity(s);
-                    } catch (Throwable ignored) { }
-                    return "Allow Velo to install updates, then come back and tap Install again.";
+            long now = System.currentTimeMillis();
+            if (!force && !VeloRelease.due(num(a, "last"), num(a, "lastTry"), now)) return;
+            putLong(a, "lastTry", now);
+            String json;
+            try { json = VeloRelease.fetch(VeloRelease.api); }
+            catch (IOException e) { put(a, "result", "Could not reach GitHub (" + e.getMessage() + ")."); return; }
+            Object root;
+            try { root = VeloRelease.Json.parse(json); } catch (RuntimeException e) { put(a, "result", "GitHub sent an answer Velo could not read."); return; }
+            if (!(root instanceof List)) { put(a, "result", "GitHub sent an answer Velo could not read."); return; }
+            writeAtomic(releasesFile(a), json);
+            // the update.json of each release (the schedule)
+            Map<Long, String> controls = loadControls(a);
+            List<VeloRelease.Rel> rels = VeloRelease.parseReleases(json, appKey(a), controls, TimeZone.getDefault());
+            boolean more = false;
+            for (VeloRelease.Rel r : rels) {
+                if (r.ctlId != 0 && !controls.containsKey(r.ctlId)) {
+                    try { controls.put(r.ctlId, VeloRelease.fetch(r.ctlUrl)); more = true; } catch (IOException e) { log("update.json: " + e); }
                 }
-                notifyReady(app, null);
-                return "Velo needs your OK to install updates.";
             }
-            File f = new File(dir(app), get(app, "readyFile"));
-            PackageInstaller pi = app.getPackageManager().getPackageInstaller();
-            PackageInstaller.SessionParams p = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-            p.setAppPackageName(app.getPackageName());
-            p.setSize(f.length());
-            if (Build.VERSION.SDK_INT >= 31) p.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);   // an update of this app may go in without a tap where Android allows it
-            int id = pi.createSession(p);
-            PackageInstaller.Session s = pi.openSession(id);
-            try {
-                OutputStream out = s.openWrite("velo-update.apk", 0, f.length());
-                InputStream in = new FileInputStream(f);
+            if (more) saveControls(a, controls, rels);
+            putLong(a, "last", System.currentTimeMillis());
+            put(a, "result", "");
+            synchronized (VeloUpdater.class) { memRels = null; }
+            rels = releases(a);
+            // save the files of every release that is newer than the APK (also those that wait for their time)
+            VeloRelease.Plan all = VeloRelease.plan(rels, installedVersion(a), Long.MAX_VALUE);
+            if (all.has()) {
+                saving = true;
+                progress = 0;
                 try {
-                    byte[] buf = new byte[65536];
+                    VeloRelease.prefetch(all, cache(a), new VeloRelease.Progress() {
+                        public void on(long done, long total) { progress = total > 0 ? (int) Math.min(100, done * 100 / total) : 0; }
+                    });
+                    VeloRelease.pruneCache(cache(a), all);
+                } catch (IOException e) {
+                    log("saving files failed: " + e);
+                    put(a, "result", "Could not save the update files (" + e.getMessage() + "). Velo tries again later.");
+                } finally { saving = false; progress = 0; }
+            }
+        } catch (Throwable t) {
+            log("check failed: " + t);
+            put(a, "result", "The update check failed.");
+        } finally {
+            synchronized (LOCK) { checking = false; }
+        }
+        evaluate(a);
+    }
+
+    // ------------------------------------------------------------------ is something due?
+    static void evaluateAsync(final Context c) {
+        Thread t = new Thread(new Runnable() { public void run() { evaluate(c); } }, "velo-update-eval");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static boolean allSaved(Context a, VeloRelease.Plan p) {
+        for (VeloRelease.Asset x : p.files.values()) {
+            File f = VeloRelease.cacheFile(cache(a), x);
+            if (!f.isFile() || f.length() != x.size) return false;
+        }
+        return true;
+    }
+
+    /** Needs no network: looks at the saved releases and the clock. Starts the notification + 14 second countdown when an update is due. */
+    static void evaluate(Context c) {
+        final Context a = c.getApplicationContext();
+        try {
+            synchronized (LOCK) {
+                if (num(a, "applyAt") > 0) return;                                   // a countdown is already running
+                long now = System.currentTimeMillis();
+                List<VeloRelease.Rel> rels = releases(a);
+                VeloRelease.Plan due = VeloRelease.plan(rels, installedVersion(a), now);
+                // a release that waits for its time: come back then (even when the app is closed)
+                if (due.held != null && !due.held.atBad && due.held.at > now) wake(a, due.held.at - now);
+                if (!VeloRelease.needsApply(due, get(a, "applied"), get(a, "appliedSig"))) return;
+                if (csvHas(get(a, "bad"), due.sig)) return;                           // these files did not start before
+                if (!allSaved(a, due)) {                                                // not saved yet: look at GitHub again (not more often than every 5 minutes)
+                    if (now - num(a, "lastTry") > VeloRelease.RETRY_AFTER_MS) checkAsync(a, true);
+                    return;
+                }
+                begin(a, due, false);
+            }
+        } catch (Throwable t) { log("evaluate failed: " + t); }
+    }
+
+    private static VeloRelease.Base base(final Context a) {
+        return new VeloRelease.Base() {
+            @Override public void copyInto(File dir) throws IOException { copyAssets(a.getAssets(), "public", dir); }
+        };
+    }
+
+    private static void copyAssets(AssetManager am, String path, File dst) throws IOException {
+        String[] kids = am.list(path);
+        if (kids == null || kids.length == 0) {
+            InputStream in;
+            try { in = am.open(path); } catch (FileNotFoundException e) { dst.mkdirs(); return; }      // an empty folder
+            try {
+                File parent = dst.getParentFile();
+                if (parent != null) parent.mkdirs();
+                OutputStream os = new FileOutputStream(dst);
+                try {
+                    byte[] buf = new byte[32768];
                     int n;
-                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                    s.fsync(out);
-                } finally { try { in.close(); } catch (IOException ignored) { } try { out.close(); } catch (IOException ignored) { } }
-                Intent cb = new Intent(app, VeloInstallReceiver.class).setAction(ACTION);
-                int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
-                PendingIntent pend = PendingIntent.getBroadcast(app, id, cb, fl);
-                s.commit(pend.getIntentSender());
-            } catch (Throwable t) {
-                try { s.abandon(); } catch (Throwable ignored) { }
-                throw t;
-            } finally { try { s.close(); } catch (Throwable ignored) { } }
-            putLong(app, "installing", System.currentTimeMillis());
-            put(app, "result", "Installing version " + get(app, "readyVer") + "...");
+                    while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                } finally { os.close(); }
+            } finally { in.close(); }
+            return;
+        }
+        dst.mkdirs();
+        for (String k : kids) copyAssets(am, path + "/" + k, new File(dst, k));
+    }
+
+    /** builds the folder from the saved files, then starts the countdown (manual = the person tapped "Update now": no countdown) */
+    private static void begin(Context a, VeloRelease.Plan p, boolean manual) throws IOException {
+        String name = "w-" + p.version + "-" + p.sig;
+        if (!new File(new File(root(a), name), "index.html").isFile()) VeloRelease.assemble(root(a), name, p, cache(a), base(a));
+        put(a, "readyDir", name);
+        put(a, "readyVer", p.version);
+        put(a, "readySig", p.sig);
+        put(a, "applyVer", p.version);
+        long at = System.currentTimeMillis() + (manual ? 0 : VeloRelease.COUNTDOWN_MS);
+        putLong(a, "applyAt", at);
+        if (!manual) {
+            notifySoon(a, p.version, at);
+            tellPage("window.veloUpdateSoon&&window.veloUpdateSoon({v:" + JSONObject.quote(p.version) + ",at:" + at + "})");
+        }
+        scheduleFinish(a, at);
+    }
+
+    // ------------------------------------------------------------------ the 14 seconds
+    private static void scheduleFinish(final Context a, long at) {
+        long wait = Math.max(0, at - System.currentTimeMillis());
+        if (activity() != null) ui.postDelayed(new Runnable() { public void run() { finishAsync(a); } }, wait);
+        try {                                                                      // and a job for when the app is closed
+            OneTimeWorkRequest req = new OneTimeWorkRequest.Builder(VeloApplyWorker.class)
+                .setInitialDelay(wait + 1500, TimeUnit.MILLISECONDS)
+                .setInputData(new Data.Builder().putString("kind", "finish").build()).build();
+            WorkManager.getInstance(a).enqueueUniqueWork("velo-apply", ExistingWorkPolicy.REPLACE, req);
+        } catch (Throwable ignored) { /* the timer above is enough while the app is open */ }
+    }
+
+    private static void wake(Context a, long delayMs) {
+        try {
+            OneTimeWorkRequest req = new OneTimeWorkRequest.Builder(VeloApplyWorker.class)
+                .setInitialDelay(Math.max(1000, delayMs + 500), TimeUnit.MILLISECONDS)
+                .setInputData(new Data.Builder().putString("kind", "eval").build()).build();
+            WorkManager.getInstance(a).enqueueUniqueWork("velo-wake", ExistingWorkPolicy.REPLACE, req);
+        } catch (Throwable ignored) { /* the app also looks when it is opened */ }
+    }
+
+    private static void finishAsync(final Context c) {
+        Thread t = new Thread(new Runnable() { public void run() { finish(c); } }, "velo-update-apply");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** the countdown is over: switch to the new files (waits while a call is going on) */
+    static void finish(Context c) {
+        final Context a = c.getApplicationContext();
+        try {
+            synchronized (LOCK) {
+                long at = num(a, "applyAt");
+                if (at <= 0) return;                                               // done already (the timer and the job both call this)
+                if (System.currentTimeMillis() + 800 < at) { scheduleFinish(a, at); return; }
+            }
+            final MainActivity m = activity();
+            if (m != null) {
+                if (VeloNotify.ringingCallId != null && !VeloNotify.ringingCallId.isEmpty()) { retryLater(a); return; }
+                m.runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            WebView w = m.getBridge() == null ? null : m.getBridge().getWebView();
+                            if (w == null) { finishAsyncSwitch(a); return; }
+                            w.evaluateJavascript("(function(){try{return !!(window.veloInCall&&window.veloInCall())}catch(e){return false}})()", new ValueCallback<String>() {
+                                @Override public void onReceiveValue(String v) { if ("true".equals(v)) retryLater(a); else finishAsyncSwitch(a); }
+                            });
+                        } catch (Throwable t) { finishAsyncSwitch(a); }
+                    }
+                });
+                return;
+            }
+            switchNow(a);
+        } catch (Throwable t) { log("finish failed: " + t); }
+    }
+
+    private static void retryLater(final Context a) {
+        tellPage("window.veloUpdateWait&&window.veloUpdateWait()");
+        ui.postDelayed(new Runnable() { public void run() { finishAsync(a); } }, 10000);
+        try {
+            OneTimeWorkRequest req = new OneTimeWorkRequest.Builder(VeloApplyWorker.class).setInitialDelay(15, TimeUnit.SECONDS)
+                .setInputData(new Data.Builder().putString("kind", "finish").build()).build();
+            WorkManager.getInstance(a).enqueueUniqueWork("velo-apply", ExistingWorkPolicy.REPLACE, req);
+        } catch (Throwable ignored) { }
+    }
+
+    private static void finishAsyncSwitch(final Context a) {
+        Thread t = new Thread(new Runnable() { public void run() { switchNow(a); } }, "velo-update-switch");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static void switchNow(Context a) {
+        final String path;
+        final String ver;
+        synchronized (LOCK) {
+            if (num(a, "applyAt") <= 0) return;
+            String dirName = get(a, "readyDir");
+            File dir = dirName.isEmpty() ? null : new File(root(a), dirName);
+            ver = get(a, "readyVer");
+            if (dir == null || !new File(dir, "index.html").isFile()) {
+                putLong(a, "applyAt", 0);
+                put(a, "result", "The update files were not ready, so nothing changed. Velo tries again.");
+                return;
+            }
+            if (!"1".equals(get(a, "trial"))) {                                     // keep the version that is known to work (or the APK's own files)
+                put(a, "prev", get(a, "live"));
+                put(a, "prevApplied", get(a, "applied"));
+                put(a, "prevSig", get(a, "appliedSig"));
+            }
+            put(a, "live", dirName);
+            put(a, "applied", ver);
+            put(a, "appliedSig", get(a, "readySig"));
+            put(a, "trial", "1");
+            putLong(a, "trials", 0);
+            for (String k : new String[]{"readyDir", "readyVer", "readySig", "applyVer"}) put(a, k, "");
+            putLong(a, "applyAt", 0);
+            put(a, "justUpdated", ver);
+            put(a, "result", "Updated to version " + ver + ".");
+            path = dir.getAbsolutePath();
+            setBasePath(a, path);
+        }
+        notifyDone(a, ver);
+        final MainActivity m = activity();
+        if (m != null) {
+            m.runOnUiThread(new Runnable() {
+                @Override public void run() { try { m.getBridge().setServerBasePath(path); } catch (Throwable t) { log("reload failed: " + t); } }
+            });
+            watchNewPage(a);
+        }
+    }
+
+    /** 25 seconds after the switch the new page must say it is running; if not, the previous files are put back at once */
+    private static void watchNewPage(final Context a) {
+        ui.postDelayed(new Runnable() {
+            @Override public void run() {
+                try {
+                    if (!"1".equals(get(a, "trial"))) return;
+                    final MainActivity m = activity();
+                    if (m == null || m.getBridge() == null || m.getBridge().getWebView() == null) return;
+                    m.getBridge().getWebView().evaluateJavascript("(window.__veloBooted===true)", new ValueCallback<String>() {
+                        @Override public void onReceiveValue(String v) {
+                            if ("true".equals(v)) return;
+                            Thread t = new Thread(new Runnable() {
+                                public void run() {
+                                    String live;
+                                    synchronized (LOCK) { rollback(a); live = get(a, "live"); setBasePath(a, live.isEmpty() ? "" : new File(root(a), live).getAbsolutePath()); }
+                                    final String path = live.isEmpty() ? "" : new File(root(a), live).getAbsolutePath();
+                                    final MainActivity m2 = activity();
+                                    if (m2 != null) m2.runOnUiThread(new Runnable() { public void run() { try { if (path.isEmpty()) m2.getBridge().setServerAssetPath("public"); else m2.getBridge().setServerBasePath(path); } catch (Throwable ignored) { } } });
+                                }
+                            });
+                            t.setDaemon(true);
+                            t.start();
+                        }
+                    });
+                } catch (Throwable ignored) { /* the next start decides */ }
+            }
+        }, 25000);
+    }
+
+    private static void tellPage(final String js) {
+        try {
+            final MainActivity m = activity();
+            if (m == null) return;
+            m.runOnUiThread(new Runnable() {
+                @Override public void run() { try { WebView w = m.getBridge().getWebView(); if (w != null) w.evaluateJavascript(js, null); } catch (Throwable ignored) { } }
+            });
+        } catch (Throwable ignored) { /* the page also reads the status itself */ }
+    }
+
+    // ------------------------------------------------------------------ the buttons in App Updates
+    /** "Update now": switch to everything that is waiting (also what is scheduled for later). Returns "" or a sentence for the person. */
+    static String applyNow(Context c) {
+        final Context a = c.getApplicationContext();
+        try {
+            synchronized (LOCK) {
+                if (num(a, "applyAt") > 0) return "";
+                VeloRelease.Plan all = VeloRelease.plan(releases(a), installedVersion(a), Long.MAX_VALUE);
+                if (!VeloRelease.needsApply(all, get(a, "applied"), get(a, "appliedSig"))) return "There is no newer update.";
+                if (csvHas(get(a, "bad"), all.sig)) return "These files did not start before, so they are not used.";
+                if (!allSaved(a, all)) { if (System.currentTimeMillis() - num(a, "lastTry") > VeloRelease.RETRY_AFTER_MS) checkAsync(a, true); return "The files are still being saved. Try again in a moment."; }
+                begin(a, all, true);
+            }
+            finishAsync(a);
             return "";
         } catch (Throwable t) {
-            log("install failed: " + t);
-            put(app, "result", "Could not start the install: " + t.getMessage());
-            return "Could not start the install.";
+            log("applyNow failed: " + t);
+            return "Could not start the update: " + t.getMessage();
         }
     }
 
-    /** the installer says it needs the person (Install button) or that the install failed */
-    static void installFailed(Context c, int status, String message) {
-        if (status == PackageInstaller.STATUS_FAILURE_ABORTED) put(c, "result", "The install was cancelled. Tap Install in App Updates when you are ready.");
-        else put(c, "result", "Android could not install the update" + (message == null || message.isEmpty() ? "." : " (" + message + ")."));
-        sp(c).edit().remove("installing").apply();
+    // ------------------------------------------------------------------ notifications
+    private static void ensureChannel(Context a, NotificationManager nm) {
+        if (Build.VERSION.SDK_INT < 26) return;
+        try { nm.deleteNotificationChannel(OLD_CHANNEL); } catch (Throwable ignored) { }
+        NotificationChannel ch = new NotificationChannel(CHANNEL, "App updates", NotificationManager.IMPORTANCE_HIGH);
+        ch.setDescription("New updates of Velo");
+        ch.setSound(null, null);
+        ch.enableVibration(false);
+        nm.createNotificationChannel(ch);
     }
 
-    /** "Update ready - tap to install": confirm = Android's own confirm screen, or null to open the Updates screen in the app */
-    static void notifyReady(Context c, Intent confirm) {
+    private static PendingIntent openIntent(Context a) {
+        Intent open = a.getPackageManager().getLaunchIntentForPackage(a.getPackageName());
+        if (open == null) return null;
+        open.putExtra(EXTRA_OPEN, true);
+        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        return PendingIntent.getActivity(a, 7002, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** "New update of Velo available" + a countdown that runs down to the moment the update starts */
+    private static void notifySoon(Context a, String ver, long at) {
         try {
-            NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            NotificationManager nm = (NotificationManager) a.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
-            if (Build.VERSION.SDK_INT >= 26) {
-                NotificationChannel ch = new NotificationChannel(CHANNEL, "App updates", NotificationManager.IMPORTANCE_LOW);
-                ch.setDescription("A new version of Velo is ready to install");
-                nm.createNotificationChannel(ch);
-            }
-            PendingIntent pend;
-            if (confirm != null) {
-                pend = PendingIntent.getActivity(c, 7001, confirm, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            } else {
-                Intent open = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
-                if (open == null) return;
-                open.putExtra(EXTRA_OPEN, true);
-                open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                pend = PendingIntent.getActivity(c, 7002, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            }
-            String ver = get(c, "readyVer");
-            Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CHANNEL) : new Notification.Builder(c);
+            ensureChannel(a, nm);
+            Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(a, CHANNEL) : new Notification.Builder(a);
             b.setSmallIcon(R.drawable.ic_stat_velo)
-                .setContentTitle("Velo update ready")
-                .setContentText(ver.isEmpty() ? "Tap to install the new version" : "Version " + ver + " - tap to install")
-                .setContentIntent(pend)
-                .setAutoCancel(true);
-            nm.notify(7001, b.build());
-        } catch (Throwable ignored) { /* without a notification the Install button in App Updates still works */ }
+                .setContentTitle("New update of Velo available")
+                .setContentText("Version " + ver + " - updating in 14 seconds")
+                .setAutoCancel(false)
+                .setOnlyAlertOnce(true);
+            PendingIntent pi = openIntent(a);
+            if (pi != null) b.setContentIntent(pi);
+            if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_HIGH);
+            if (Build.VERSION.SDK_INT >= 24) b.setWhen(at).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true);
+            nm.notify(NOTE_ID, b.build());
+        } catch (Throwable ignored) { /* without the notification the update still happens */ }
     }
 
-    // ------------------------------------------------------------------ 12-hourly job
-    /** every 12 hours, even when the app is closed */
+    private static void notifyDone(Context a, String ver) {
+        try {
+            NotificationManager nm = (NotificationManager) a.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            ensureChannel(a, nm);
+            Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(a, CHANNEL) : new Notification.Builder(a);
+            b.setSmallIcon(R.drawable.ic_stat_velo)
+                .setContentTitle("Velo is updated")
+                .setContentText("Now on version " + ver)
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(true);
+            PendingIntent pi = openIntent(a);
+            if (pi != null) b.setContentIntent(pi);
+            if (Build.VERSION.SDK_INT >= 26) b.setTimeoutAfter(8000);
+            nm.notify(NOTE_ID, b.build());
+        } catch (Throwable ignored) { /* nothing to do */ }
+    }
+
+    // ------------------------------------------------------------------ background job
+    /** every 3 hours, even when the app is closed */
     static void schedule(Context c) {
         try {
             WorkManager wm = WorkManager.getInstance(c.getApplicationContext());
-            wm.cancelUniqueWork("velo-ota");                                  // the earlier updater's job
-            Constraints cons = new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build();
-            PeriodicWorkRequest req = new PeriodicWorkRequest.Builder(VeloUpdateWorker.class, 12, TimeUnit.HOURS).setConstraints(cons).build();
-            wm.enqueueUniquePeriodicWork("velo-upd", ExistingPeriodicWorkPolicy.KEEP, req);
+            wm.cancelUniqueWork("velo-upd");                                    // the APK updater's jobs
+            wm.cancelUniqueWork("velo-ota");
+            wm.cancelUniqueWork("velo-install");
+            Constraints cons = new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();
+            PeriodicWorkRequest req = new PeriodicWorkRequest.Builder(VeloUpdateWorker.class, 3, TimeUnit.HOURS).setConstraints(cons).build();
+            wm.enqueueUniquePeriodicWork("velo-files", ExistingPeriodicWorkPolicy.KEEP, req);
         } catch (Throwable ignored) { /* updates still work when the app is opened */ }
     }
 
-    // ------------------------------------------------------------------ for the Settings screen
-    /** JSON: {app, apk, last, result, state, progress, checking, available, ready, canInstall, releases:[{v,title,notes,date,size,apk}]} */
+    // ------------------------------------------------------------------ for the App Updates screen
+    /** the version that was just switched to (once), so the page can say "Velo updated" */
+    static String takeJustUpdated(Context c) {
+        String v = get(c, "justUpdated");
+        if (!v.isEmpty()) put(c, "justUpdated", "");
+        return v;
+    }
+
+    /**
+     * JSON: {app, apk, version, last, result, checking, saving, progress, state, applyAt, applyVer, heldVer, heldAt, heldBad, blockedVer, blockedNeeds,
+     *        canNow, nowVer, releases:[{v,title,notes,date,files:[...],at,needs,live}]}
+     * state: "applying" (the 14 seconds / waiting for a call to end), "saving", "checking", "scheduled", "needsapk", "idle"
+     */
     static String statusJson(Context c) {
         try {
-            String inst = installedVersion(c);
+            Context a = c.getApplicationContext();
+            String apk = installedVersion(a), ver = webVersion(a);
+            long now = System.currentTimeMillis();
+            List<VeloRelease.Rel> rels = releases(a);
+            VeloRelease.Plan due = VeloRelease.plan(rels, apk, now);
+            VeloRelease.Plan all = VeloRelease.plan(rels, apk, Long.MAX_VALUE);
             JSONObject o = new JSONObject();
-            o.put("app", appKey(c));
-            o.put("apk", inst);
-            o.put("version", inst);
-            o.put("last", num(c, "last"));
-            o.put("result", get(c, "result"));
+            o.put("app", appKey(a));
+            o.put("apk", apk);
+            o.put("version", ver);
+            o.put("last", num(a, "last"));
+            o.put("result", get(a, "result"));
             o.put("checking", checking);
-            o.put("canInstall", canInstall(c));
-            JSONArray rels = new JSONArray();
-            String newest = "";
-            long newestSize = 0;
-            try {
-                JSONArray a = new JSONArray(get(c, "rel").isEmpty() ? "[]" : get(c, "rel"));
-                for (int i = 0; i < a.length(); i++) {
-                    JSONObject r = a.getJSONObject(i);
-                    JSONObject x = new JSONObject();
-                    x.put("v", r.optString("v"));
-                    x.put("title", r.optString("title"));
-                    x.put("notes", r.optString("notes"));
-                    x.put("date", r.optString("date"));
-                    x.put("size", r.optLong("size"));
-                    boolean hasApk = !r.optString("url").isEmpty();
-                    x.put("apk", hasApk);
-                    rels.put(x);
-                    if (hasApk && VeloRelease.isNewer(r.optString("v"), inst) && (newest.isEmpty() || VeloRelease.cmp(r.optString("v"), newest) > 0)) { newest = r.optString("v"); newestSize = r.optLong("size"); }
-                }
-            } catch (Throwable ignored) { }
-            o.put("releases", rels);
-            String ready = hasReady(c) ? get(c, "readyVer") : "";
-            o.put("ready", ready);
-            o.put("available", newest);
-            o.put("availableSize", newestSize);
-            o.put("bad", get(c, "bad"));
-            String state = checking ? "checking" : downloading ? "downloading" : !ready.isEmpty() ? "ready" : !newest.isEmpty() ? "available" : "idle";
-            if (num(c, "installing") > 0 && !ready.isEmpty() && System.currentTimeMillis() - num(c, "installing") < 120000) state = "installing";
-            o.put("state", state);
+            o.put("saving", saving);
             o.put("progress", progress);
+            long applyAt = num(a, "applyAt");
+            o.put("applyAt", applyAt);
+            o.put("applyVer", get(a, "applyVer"));
+            if (due.held != null) { o.put("heldVer", due.held.version); o.put("heldAt", due.held.atBad ? 0 : due.held.at); o.put("heldBad", due.held.atBad); }
+            VeloRelease.Rel blocked = due.blocked != null ? due.blocked : all.blocked;
+            if (blocked != null) { o.put("blockedVer", blocked.version); o.put("blockedNeeds", blocked.needs); }
+            boolean canNow = VeloRelease.needsApply(all, get(a, "applied"), get(a, "appliedSig")) && !csvHas(get(a, "bad"), all.sig);
+            o.put("canNow", canNow && applyAt <= 0);
+            o.put("nowVer", canNow ? all.version : "");
+            String state = applyAt > 0 ? "applying" : saving ? "saving" : checking ? "checking" : due.held != null ? "scheduled" : blocked != null ? "needsapk" : "idle";
+            o.put("state", state);
+            JSONArray arr = new JSONArray();
+            String applied = get(a, "applied");
+            for (VeloRelease.Rel r : rels) {
+                JSONObject x = new JSONObject();
+                x.put("v", r.version);
+                x.put("title", r.title);
+                x.put("notes", r.notes);
+                x.put("date", r.date);
+                x.put("at", r.atBad ? 0 : r.at);
+                x.put("needs", r.needs);
+                JSONArray fl = new JSONArray();
+                for (VeloRelease.Asset f : r.files) fl.put(f.path);
+                x.put("files", fl);
+                x.put("live", !applied.isEmpty() && VeloRelease.cmp(r.version, applied) <= 0 && VeloRelease.cmp(r.version, apk) > 0);
+                arr.put(x);
+            }
+            o.put("releases", arr);
             return o.toString();
         } catch (Throwable t) { return "{}"; }
     }

@@ -156,7 +156,7 @@ html = replaceAllChecked(html, /<label class="toggle-row">(?:(?!<\/label>)[\s\S]
 // ---- v4.0: Settings > App Updates (the app updates itself from the GitHub releases of Velo-Updates: see velo-updater.js / VeloUpdater.java / VeloRelease.java)
 const APP_UPDATES_ROW = '<button class="action-row" id="openUpdatesRow" type="button">\n' +
   '        <span class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg></span>\n' +
-  '        <div class="tx"><div class="t1">App Updates</div><div class="t2" id="vuRowSub">Updates come from the Velo-Updates releases</div></div>\n' +
+  '        <div class="tx"><div class="t1">App Updates</div><div class="t2" id="vuRowSub">Updates arrive as small files, never as an APK</div></div>\n' +
   '        <span class="chev"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></span>\n' +
   '      </button>\n      ';
 const MY_LINK_ROW = '<button class="action-row" id="shareMyLinkRow" type="button">\n' +

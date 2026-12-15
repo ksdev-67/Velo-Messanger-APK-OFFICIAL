@@ -66,7 +66,8 @@ if ($shown) {
   Press '{ENTER}' $p.Id; Start-Sleep -Seconds 1; Shot '3-good-to-know'
   Press '{ENTER}' $p.Id; Start-Sleep -Seconds 1; Shot '4-install-the-app'
   Press '{ENTER}' $p.Id; Start-Sleep -Milliseconds 600; Shot '5-installing'
-  for ($i = 0; $i -lt 40 -and -not (Test-Path $exe); $i++) { Start-Sleep -Seconds 1 }
+  # the shortcuts are the last thing the installer makes; the 'done' screen shows after them
+  for ($i = 0; $i -lt 90 -and -not ((Test-Path $startLnk) -and (Test-Path $deskLnk)); $i++) { Start-Sleep -Seconds 1 }
   Start-Sleep -Seconds 4; Shot '6-done'
   # Enter on the last screen = "Open <app>" (starts the app and closes the installer)
   Press '{ENTER}' $p.Id

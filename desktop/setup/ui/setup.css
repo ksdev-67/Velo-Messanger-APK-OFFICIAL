@@ -71,7 +71,9 @@ h2{font-size:24px;letter-spacing:-.3px;font-weight:700;margin-top:4px}
 .sum .row+.row{border-top:1px solid var(--line2)}
 .sum span{color:var(--t2);flex:0 0 auto}
 .sum b{font-weight:600;text-align:right;min-width:0}
-.sum b.path{font-weight:500;font-size:12px;word-break:break-all;-webkit-user-select:text;user-select:text}
+.sum .row.col{flex-direction:column;gap:5px}
+.sum .row.col b{text-align:left}
+.sum b.path{font-weight:500;font-size:12px;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
 .check{display:flex;align-items:center;gap:12px;margin-top:20px;cursor:pointer;color:var(--t1);line-height:1.35}
 .check input{position:absolute;opacity:0;pointer-events:none}
 .check i{flex:0 0 22px;height:22px;border-radius:7px;border:1.5px solid var(--line);background:var(--bg2);display:grid;place-items:center;transition:all .18s}

@@ -1,0 +1,19 @@
+[package]
+name = "velo-app"
+version = "1.0.0"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "custom-protocol"] }
+tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+velo-core = { path = "../core" }
+ureq = { version = "2", default-features = false, features = ["native-tls"] }
+native-tls = "0.2"

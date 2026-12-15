@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Velo Setup</title>
+<link rel="stylesheet" href="setup.css">
+</head>
+<body>
+<div class="win" id="win">
+  <aside class="side">
+    <div class="side-glow"></div>
+    <div class="brand">
+      <img class="logo" src="logo.png" alt="" draggable="false">
+      <div class="bname" id="bName">Velo</div>
+      <div class="bver" id="bVer">Version 1.0.0</div>
+    </div>
+    <ol class="steps" id="steps"></ol>
+    <div class="by">BY KS</div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar" data-tauri-drag-region>
+      <button class="wbtn" id="btnMin" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+      <button class="wbtn x" id="btnClose" title="Close" aria-label="Close"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
+    </div>
+
+    <!-- 1 welcome -->
+    <section class="page" data-page="welcome">
+      <div class="badge">Velo for Windows</div>
+      <h1 id="wTitle">Welcome to Velo</h1>
+      <p class="lead" id="wLead"></p>
+      <ul class="ticks" id="wTicks"></ul>
+    </section>
+
+    <!-- 2 features -->
+    <section class="page" data-page="features">
+      <h2>What you get</h2>
+      <p class="sub">The same Velo you use on your phone, made for a big screen.</p>
+      <div class="cards" id="cards"></div>
+    </section>
+
+    <!-- 3 good to know -->
+    <section class="page" data-page="notes">
+      <h2>Good to know</h2>
+      <p class="sub">A few things before we start.</p>
+      <ul class="notes" id="notes"></ul>
+      <p class="legal">By installing you agree to the <a href="#" data-url="terms">Terms</a> and the <a href="#" data-url="privacy">Privacy Policy</a>.</p>
+    </section>
+
+    <!-- 4 install -->
+    <section class="page" data-page="install">
+      <h2>Ready to install</h2>
+      <p class="sub" id="iSub">Everything is set. Press the button when you are ready.</p>
+      <div class="sum">
+        <div class="row"><span>App</span><b id="sApp"></b></div>
+        <div class="row"><span>Installs to</span><b id="sDir" class="path"></b></div>
+        <div class="row"><span>Size</span><b id="sSize"></b></div>
+      </div>
+      <label class="check"><input type="checkbox" id="optDesktop" checked><i></i><span>Add a shortcut on my Desktop</span></label>
+      <p class="hint" id="iHint"></p>
+    </section>
+
+    <!-- progress -->
+    <section class="page" data-page="progress">
+      <h2 id="pTitle">Installing</h2>
+      <p class="sub" id="pText">Getting ready</p>
+      <div class="bar"><div class="fill" id="fill"></div></div>
+      <div class="pct" id="pct">0%</div>
+    </section>
+
+    <!-- done -->
+    <section class="page" data-page="done">
+      <div class="okmark"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+      <h2 id="dTitle">All done</h2>
+      <p class="sub" id="dText"></p>
+    </section>
+
+    <!-- error -->
+    <section class="page" data-page="error">
+      <div class="okmark bad"><svg viewBox="0 0 24 24"><path d="M12 7v6M12 16.8v.2"/></svg></div>
+      <h2>That did not work</h2>
+      <p class="sub" id="eText"></p>
+      <p class="hint">Close other programs that use Velo and try again. If it keeps failing, send the file <b id="eLog"></b> to KS.</p>
+    </section>
+
+    <!-- remove -->
+    <section class="page" data-page="confirm">
+      <h2 id="cTitle">Remove Velo?</h2>
+      <p class="sub">The app and its shortcuts will be removed from this computer. Your account and chats stay safe in the cloud.</p>
+      <label class="check"><input type="checkbox" id="optData"><i></i><span>Also delete the data Velo saved on this PC (sign-in and settings)</span></label>
+    </section>
+
+    <footer class="foot" id="foot">
+      <button class="btn ghost" id="btnBack">Back</button>
+      <span class="spacer"></span>
+      <button class="btn ghost" id="btnSecondary" hidden></button>
+      <button class="btn primary" id="btnNext">Next</button>
+    </footer>
+  </main>
+</div>
+<script src="brand.js"></script>
+<script src="setup.js"></script>
+</body>
+</html>

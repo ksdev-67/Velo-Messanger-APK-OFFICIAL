@@ -1,0 +1,174 @@
+name: "Velo Messenger for Windows (EXE)"
+
+# Builds the Windows app for Velo Messenger in the cloud and gives you ONE installer file:
+#   Velo-Messenger-Setup-<version>.exe   (shows Welcome ... "Install The App", then installs)
+#   * Run it by hand:  Actions tab -> "Velo Messenger for Windows (EXE)" -> Run workflow
+#   * It also runs when files in the desktop/ folder change
+# A real Windows machine then installs it, opens the app, takes screenshots and removes it again
+# (so a broken installer is caught here and never reaches you).
+
+on:
+  workflow_dispatch:
+    inputs:
+      desktop_version:
+        description: "Version of the Windows app (for example 1.0.0)"
+        type: string
+        default: "1.0.0"
+      publish_release:
+        description: "Also publish the installer as a GitHub Release (easy download)"
+        type: boolean
+        default: true
+  push:
+    branches: [main, master]
+    paths:
+      - "desktop/**"
+      - ".github/workflows/build-desktop.yml"
+
+concurrency:
+  group: velo-msg-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write   # only used to create the GitHub Release
+
+env:
+  FILE_PREFIX: Velo-Messenger
+  DESKTOP_VERSION: ${{ inputs.desktop_version || '1.0.0' }}
+
+jobs:
+  build:
+    name: Build, install and test the Windows app
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Keep file line endings as they are (Windows would change them and break the patches)
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.eol lf
+
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      - name: Check the project files
+        run: |
+          for f in package.json web/index.html web/app.js shared/prepare-web.mjs desktop/brand.json desktop/prepare-desktop.mjs desktop/Cargo.toml; do
+            test -f "$f" || { echo "::error::Missing $f"; exit 1; }
+          done
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install the web tools
+        run: |
+          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+
+      - name: Make the web app (the same files the phone app uses)
+        run: node shared/prepare-web.mjs --app .
+
+      - name: Set the Windows app version
+        run: |
+          node -e "const fs=require('fs');const p='desktop/brand.json';const b=JSON.parse(fs.readFileSync(p,'utf8'));b.version=process.env.DESKTOP_VERSION;fs.writeFileSync(p,JSON.stringify(b,null,2));console.log('version',b.version)"
+
+      - name: Prepare the desktop files (screens, sign-in page, settings)
+        run: node desktop/prepare-desktop.mjs
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Remember built parts between runs (faster builds)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+
+      - name: Run the unit tests
+        working-directory: desktop
+        run: cargo test --release -p velo-core -p velo-app
+
+      - name: Build the app
+        working-directory: desktop
+        run: cargo build --release -p velo-app
+
+      - name: Build the installer (the app is packed inside it)
+        working-directory: desktop
+        run: |
+          export VELO_APP_EXE="$(cygpath -w "$PWD/target/release/velo-app.exe")"
+          echo "App to pack: $VELO_APP_EXE"
+          cargo build --release -p velo-setup
+          cargo test --release -p velo-setup
+
+      - name: Collect the files
+        run: |
+          mkdir -p dist
+          cp desktop/target/release/velo-setup.exe "dist/${FILE_PREFIX}-Setup-${DESKTOP_VERSION}.exe"
+          cd dist
+          sha256sum *.exe > "${FILE_PREFIX}-Setup-${DESKTOP_VERSION}.sha256.txt"
+          ls -l
+          APP=$(stat -c %s ../desktop/target/release/velo-app.exe)
+          SETUP=$(stat -c %s "${FILE_PREFIX}-Setup-${DESKTOP_VERSION}.exe")
+          {
+            echo "### Velo Messenger for Windows ${DESKTOP_VERSION}"
+            echo ""
+            echo "| File | Size |"
+            echo "|---|---|"
+            echo "| App (installed to the PC) | $(awk "BEGIN{printf \"%.2f\", $APP/1048576}") MB |"
+            echo "| Installer (the file you share) | $(awk "BEGIN{printf \"%.2f\", $SETUP/1048576}") MB |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install it on this Windows machine, open it, remove it (with screenshots)
+        shell: pwsh
+        run: |
+          $setup = (Resolve-Path "dist/$env:FILE_PREFIX-Setup-$env:DESKTOP_VERSION.exe").Path
+          & "desktop/ci/smoke.ps1" -Setup $setup -Out "shots"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload the installer (download it from the run page -> Artifacts)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Velo-Messenger-Windows-Setup
+          path: |
+            dist/*.exe
+            dist/*.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Keep the test screenshots on a branch (so they can be looked at in the repo)
+        if: always()
+        run: |
+          if ls shots/*.png >/dev/null 2>&1; then
+            rm -rf "$RUNNER_TEMP/shotrepo" && mkdir "$RUNNER_TEMP/shotrepo"
+            cp shots/*.png "$RUNNER_TEMP/shotrepo/"
+            cd "$RUNNER_TEMP/shotrepo"
+            git init -q -b desktop-ci-screenshots
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            git add .
+            git commit -q -m "Test screenshots of run ${{ github.run_number }}"
+            git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" desktop-ci-screenshots || echo "::warning::could not save the screenshots on a branch"
+          fi
+
+      - name: Upload the test screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Velo-Messenger-Windows-test-screenshots
+          path: shots/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Publish a GitHub Release with the installer
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: velo-msg-desktop-v${{ env.DESKTOP_VERSION }}-b${{ github.run_number }}
+          name: "Velo Messenger for Windows ${{ env.DESKTOP_VERSION }} (build ${{ github.run_number }})"
+          body: |
+            **Velo Messenger** for Windows 10 / 11 (64-bit), build ${{ github.run_number }}.
+            Download the `Setup` `.exe`, open it and follow the screens. Windows may say "Windows protected your PC" because the file is not signed yet: choose **More info -> Run anyway**.
+          files: |
+            dist/*.exe
+            dist/*.txt

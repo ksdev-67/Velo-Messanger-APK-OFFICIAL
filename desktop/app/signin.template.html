@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}} - Sign in with Google</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+         background: radial-gradient(900px 500px at 20% -10%, #17307a 0%, transparent 60%), radial-gradient(700px 500px at 110% 110%, #3a1f7a 0%, transparent 55%), #050914; color: #eef2ff; }
+  .card { width: min(440px, 92vw); padding: 34px 30px 28px; border-radius: 24px; text-align: center;
+          background: rgba(18, 26, 56, .72); border: 1px solid rgba(140, 170, 255, .22); box-shadow: 0 24px 60px rgba(0, 0, 0, .45); }
+  .mark { width: 64px; height: 64px; margin: 0 auto 16px; border-radius: 20px; display: grid; place-items: center; font-weight: 800; font-size: 22px; letter-spacing: .5px;
+          background: linear-gradient(135deg, #2f6bff, #7a4dff); box-shadow: 0 10px 28px rgba(47, 107, 255, .45); }
+  h1 { margin: 0 0 8px; font-size: 22px; }
+  p { margin: 0 0 22px; color: #aab6e6; line-height: 1.5; font-size: 14.5px; }
+  button { width: 100%; padding: 14px 18px; border: 0; border-radius: 14px; cursor: pointer; font: 600 15px "Segoe UI", system-ui, sans-serif; color: #fff;
+           background: linear-gradient(135deg, #2f6bff, #6a4dff); box-shadow: 0 10px 24px rgba(47, 107, 255, .4); }
+  button:hover { filter: brightness(1.08); } button:disabled { opacity: .6; cursor: default; }
+  .ok { color: #7dffb0; } .bad { color: #ff9aa8; }
+  .note { margin-top: 18px; font-size: 12.5px; color: #8190c9; }
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="mark">VELO</div>
+  <h1 id="h">Sign in to {{TITLE}}</h1>
+  <p id="msg">Continue with your Google account to finish signing in on your computer.</p>
+  <button id="go" type="button">Continue with Google</button>
+  <div class="note" id="note">This page only talks to {{TITLE}} on this computer.</div>
+</main>
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/{{FB}}/firebase-app.js";
+  import { getAuth, GoogleAuthProvider, signInWithPopup } from "https://www.gstatic.com/firebasejs/{{FB}}/firebase-auth.js";
+  const firebaseConfig = /*FIREBASE_CONFIG*/{};
+  const q = new URLSearchParams(location.search);
+  const state = q.get('s') || '';
+  const scopes = (q.get('scopes') || '').split(' ').filter(Boolean);
+  const hint = q.get('hint') || '';
+  const $ = (id) => document.getElementById(id);
+  const auth = getAuth(initializeApp(firebaseConfig));
+  const send = (path, body) => fetch(path + '?s=' + encodeURIComponent(state), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body) });
+  const done = (h, m, cls) => { $('h').textContent = h; $('msg').textContent = m; $('msg').className = cls || ''; };
+
+  $('go').addEventListener('click', async () => {
+    const btn = $('go'); btn.disabled = true; btn.textContent = 'Waiting for Google...';
+    try {
+      const provider = new GoogleAuthProvider();
+      scopes.forEach((s) => provider.addScope(s));
+      provider.setCustomParameters(Object.assign({ prompt: 'select_account' }, hint ? { login_hint: hint } : {}));
+      const result = await signInWithPopup(auth, provider);
+      const cred = GoogleAuthProvider.credentialFromResult(result);
+      if (!cred || !cred.idToken) throw new Error('Google did not return a sign-in token.');
+      await send('/done', { idToken: cred.idToken, accessToken: cred.accessToken || null });
+      btn.remove(); $('note').remove();
+      done('You are signed in', 'You can close this tab and go back to {{TITLE}}.', 'ok');
+      setTimeout(() => { try { window.close(); } catch (e) { /* the tab can stay open */ } }, 1200);
+    } catch (e) {
+      const code = (e && e.code) || '';
+      btn.disabled = false; btn.textContent = 'Try again';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') { done('Sign-in was cancelled', 'Press the button to try again, or go back to {{TITLE}} and cancel.', 'bad'); return; }
+      if (code === 'auth/unauthorized-domain') {
+        try { await send('/fail', { code, message: 'This address is not allowed for Google sign-in yet.' }); } catch (e2) { /* ignore */ }
+        done('Not allowed yet', 'Add "localhost" to the authorized domains of the Firebase project, then try again.', 'bad'); return;
+      }
+      if (code === 'auth/popup-blocked') { done('Pop-up blocked', 'Allow pop-ups for this page in your browser, then press the button again.', 'bad'); return; }
+      done('Could not sign in', (e && e.message) ? String(e.message) : 'Please try again.', 'bad');
+    }
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "key": "velomsg",
+  "title": "Velo Messenger",
+  "short": "Messenger",
+  "id": "ks.dev.velomsg.desktop",
+  "exe": "VeloMessenger.exe",
+  "dir": "Velo Messenger",
+  "regKey": "VeloMessenger",
+  "filePrefix": "Velo-Messenger",
+  "version": "1.0.0",
+  "publisher": "KS",
+  "site": "https://ksvelo.vercel.app",
+  "terms": "https://ksvelo.vercel.app/terms.html",
+  "privacy": "https://ksvelo.vercel.app/privacy.html",
+  "business": false
+}

@@ -24,6 +24,9 @@ on:
         default: "4.0.0"
   push:
     branches: [main, master]
+    paths-ignore:
+      - "desktop/**"
+      - ".github/workflows/build-desktop.yml"
 
 concurrency:
   group: velo-msg-apk-${{ github.ref }}

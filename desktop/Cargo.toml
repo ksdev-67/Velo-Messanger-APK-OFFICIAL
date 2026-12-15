@@ -1,0 +1,11 @@
+[workspace]
+members = ["core", "app", "setup"]
+resolver = "2"
+
+# small and fast: these two programs are mostly the Windows web view, so size matters
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,0 +1,27 @@
+/* =============================================================================
+   VELO DESKTOP LAYOUT  (Windows app only - loaded after style.css / velo-glass.css)
+   The phone screens become two panes: lists on the left (Chats, Status, Calls, Business, Settings...),
+   the open chat / profile / channel on the right, and the "Velo for Desktop" page when nothing is open.
+   app.js (showScreen) already marks the right-hand screens with .pane-right.
+   ========================================================================== */
+:root { --pane-l: clamp(340px, 34vw, 430px); }
+html, body { background: var(--bg, #050914); }
+
+/* two panes -------------------------------------------------------------------------------------- */
+body.desk .screen:not(.auth-screen) { right: auto !important; width: var(--pane-l) !important; }
+body.desk .screen.pane-right { left: var(--pane-l) !important; right: 0 !important; width: auto !important; }
+body.desk .screen:not(.auth-screen):not(.pane-right)::after {   /* the line between the panes */
+  content: ""; position: absolute; top: 0; bottom: 0; right: 0; width: 1px; background: var(--line, rgba(130, 150, 220, .2)); pointer-events: none; z-index: 5;
+}
+
+/* pop-up cards stay a comfortable size in a wide window --------------------------------------------- */
+body.desk .sheet:not(#shopSheet) { left: 0 !important; right: 0 !important; margin: 0 auto !important; width: min(440px, calc(100% - 32px)) !important; }
+body.desk #shopSheet { left: var(--pane-l) !important; }
+
+/* the chat list is always on the left, so the chat has no "back" arrow (Esc closes the chat) ----------- */
+body.desk #chatBack { display: none !important; }
+body.desk #screen-chat .chat-header { padding-left: 18px !important; }
+
+/* sign-in screens: a centred column, not stretched over the whole window -------------------------------- */
+html body.desk .screen.auth-screen { padding-left: max(20px, calc((100% - 520px) / 2)) !important; padding-right: max(20px, calc((100% - 520px) / 2)) !important; }
+html body.desk #screen-login, html body.desk #screen-register { padding-top: max(28px, env(safe-area-inset-top, 0px)) !important; }

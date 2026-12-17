@@ -112,6 +112,8 @@ let html = fs.readFileSync(indexPath, 'utf8');
 if (!html.includes('native-bridge.js')) {
   html = replaceAllChecked(html, /<head>/i, '<head>\n<script src="native-bridge.js"></script>\n<script src="velo-sounds.js"></script>\n<script src="velo-appicon.js" defer></script>\n<script src="velo-popups.js" defer></script>\n<script src="velo-glass.js" defer></script>\n<script src="velo-updater.js" defer></script>\n<script src="velo-morph.js"></script>', 'index.html: add native-bridge.js', { min: 1, max: 1 });
 }
+// 4.1.0: the stay-signed-in gate is part of index.html itself (so file updates carry it too)
+html = replaceLiteral(html, '<script src="native-bridge.js"></script>', '<script src="native-bridge.js"></script>\n<script>\n' + fs.readFileSync(path.join(here, 'velo-gate.js'), 'utf8') + '</script>', 'index.html: stay-signed-in gate (inline)');
 // the OneSignal WEB sdk cannot run in a WebView; the native plugin takes over (see native-bridge.js)
 html = replaceAllChecked(html, /<script[^>]*OneSignalSDK\.page\.js[^>]*><\/script>[ \t]*\r?\n?/gi, '', 'index.html: remove OneSignal web SDK', { min: 0, max: 2 });
 // phone-only layout: fill the WebView, no desktop frame, no --vh measuring (see velo-native.css above)
@@ -119,7 +121,7 @@ html = replaceAllChecked(html, /(<link[^>]*href="style\.css"[^>]*>)/gi, '$1\n<li
 // with viewport-fit=cover the page would draw under the status bar; Capacitor then pads it correctly without it
 html = replaceAllChecked(html, /,\s*viewport-fit=cover/gi, '', 'index.html: drop viewport-fit=cover', { min: 0, max: 2 });
 // ---- v2.0: version label, call screen labels, "Sounds" switch
-const APP_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(process.env.APP_VERSION || '') ? process.env.APP_VERSION : '4.0.0';   // the build workflow's version (versionName)
+const APP_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(process.env.APP_VERSION || '') ? process.env.APP_VERSION : '4.1.0';   // the build workflow's version (versionName)
 html = replaceLiteral(html, '<div class="about-ver">Version 1.0</div>', `<div class="about-ver">Version ${APP_VERSION}</div>`, 'index.html: About shows the app version');
 html = replaceLiteral(html, '<div class="pulse-ring"></div><div class="pulse-ring d2"></div>', '<div class="pulse-ring"></div><div class="pulse-ring d2"></div><div class="pulse-ring d3"></div>', 'index.html: third call ripple');
 html = replaceLiteral(html, 'id="callMuteBtn" aria-label="Mute"', 'id="callMuteBtn" aria-label="Mute" data-label="Mute"', 'index.html: call button label (mute)');
@@ -515,8 +517,8 @@ js = replaceAllChecked(js, /"https:\/\/www\.gstatic\.com\/firebasejs\/10\.13\.2\
 }
 // ---- 4.0.0 polish: instant sending (temporary copy with a clock), open chat at the last message, select chats / messages, KS Velo button, theme bubble
 js = replaceLiteral(js, 'renderThread({ forceScroll: firstSnap });',
-  "renderThread({ forceScroll: firstSnap || (Date.now() - (window.__veloSentAt || 0) < 2500) });",
-  'app.js: scroll down to the message you just sent');
+  "veloRenderSoon(firstSnap || (Date.now() - (window.__veloSentAt || 0) < 2500));",
+  'app.js: scroll down to the message you just sent (4.1.0: many updates in one frame draw the thread once)');
 js = replaceLiteral(js, "let msgs = snap.docs.map(d => { const x = d.data({ serverTimestamps: 'estimate' }); return Object.assign({ id: d.id }, x, { ts: tsMillis(x.ts) }); });",
   "let msgs = snap.docs.map(d => { const x = d.data({ serverTimestamps: 'estimate' }); return Object.assign({ id: d.id }, x, { ts: tsMillis(x.ts), _pw: !!(d.metadata && d.metadata.hasPendingWrites) }); });",
   'app.js: know which messages are still being saved');
@@ -531,6 +533,24 @@ js = replaceLiteral(js, "byId('settingsBack').addEventListener('click', () => go
 js = replaceLiteral(js, "$$('.drawer-item').forEach(item => {",
   "$$('.drawer-item').forEach(item => {\n  if (item.dataset.tab === 'screen-settings') item.addEventListener('click', () => { window.__veloSettingsBack = 'screen-main'; }, true);",
   'app.js: remember that Settings was opened from the menu');
+// ---- 4.1.0: stay signed in (the login screens never show again after a crash / slow start; only after Log out)
+js = replaceLiteral(js, "  if (!user) {\n    pushLogout();", "  if (!user) {\n    if (await velo4KeepSession()) return;\n    pushLogout();", 'app.js: no sign-in screen while this phone is signed in');
+js = replaceLiteral(js, "  const hasProfile = !!(snap && snap.exists());\n  if (hasProfile) state.me = Object.assign({ uid: user.uid }, snap.data());",
+  "  let hasProfile = !!(snap && snap.exists());\n  if (hasProfile) state.me = Object.assign({ uid: user.uid }, snap.data());\n  else if (failed && velo4HasSession(user.uid) && velo4Cached()) { state.me = velo4Cached(); hasProfile = true; failed = false; }",
+  'app.js: open from the saved profile when the server cannot be reached');
+js = replaceLiteral(js, "  if (authReady) return;\n  authReady = true;\n  const verified = localStorage.getItem('velo:verified:' + user.uid) === '1';",
+  "  if (authReady) { velo4AuthBack(user); return; }\n  authReady = true;\n  const verified = localStorage.getItem('velo:verified:' + user.uid) === '1' || velo4HasSession(user.uid);",
+  'app.js: a signed-in phone counts as verified');
+js = replaceLiteral(js, "  else signOut(auth).catch(() => {});\n  hideSplash();", "  else { velo4SessionClear(); signOut(auth).catch(() => {}); }\n  hideSplash();", 'app.js: clear the saved sign-in when the account is really gone');
+js = replaceLiteral(js, "    localStorage.setItem('velo:verified:' + state.me.uid, '1');\n", "    localStorage.setItem('velo:verified:' + state.me.uid, '1');\n    velo4SessionSet();\n", 'app.js: remember the sign-in on this phone');
+js = replaceLiteral(js, "async function logoutAccount() {\n", "async function logoutAccount() {\n  velo4SessionClear();\n", 'app.js: Log out forgets the saved sign-in (the only way to see the login screens again)');
+js = replaceLiteral(js, "        await deleteUser(auth.currentUser);\n", "        velo4SessionClear();\n        await deleteUser(auth.currentUser);\n", 'app.js: deleting the account forgets the saved sign-in');
+// ---- 4.1.0: faster start and faster chats
+js = replaceLiteral(js, "    if (!chats[chatId]._preloaded) await preloadMessages(chatId);",
+  "    if (!chats[chatId]._preloaded) { if (first) await Promise.race([preloadMessages(chatId).catch(() => {}), new Promise((r) => setTimeout(r, 350))]); else await preloadMessages(chatId); }",
+  'app.js: start-up never waits long for old messages (a chat fills in while you open it)');
+js = replaceLiteral(js, "const splashStartedAt = Date.now();", "const splashStartedAt = Date.now() - Math.min(4000, Math.round(performance.now()));", 'app.js: the 1-second splash counts from the moment the app was launched');
+js = replaceLiteral(js, "  state.renderedIds[chatId] = new Set();\n  if (state.editing &&", "  state.renderedIds[chatId] = new Set(); velo4ResetWin(chatId);\n  if (state.editing &&", 'app.js: a chat opens with its newest messages');
 js += '\n' + fs.readFileSync(path.join(here, 'velo-app.js'), 'utf8');
 // the empty "No channels yet" picture (a broken wire frame) becomes a megaphone
 js = replaceLiteral(js, '<path d="M4 11a9 9 0 0 1 9-9"/><path d="M4 5a15 15 0 0 1 15 15"/><circle cx="5" cy="19" r="2"/>', '<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>', 'app.js: channels empty picture');

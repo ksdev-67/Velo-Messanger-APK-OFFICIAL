@@ -293,3 +293,325 @@ try {
     ks.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
   }
 } catch (e) { console.warn('velo4 ks', e); }
+
+/* ==============================================================================================
+   Velo 4.1.0 — fast chats + stay signed in.   (functions called by prepare-web patches are named velo4*)
+   ============================================================================================== */
+
+/* ---- 8. Fast time labels (the old ones built a new Intl formatter for every single message) ----------------- */
+try {
+  const tf = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' });
+  const mdf = new Intl.DateTimeFormat([], { month: 'short', day: 'numeric' });
+  const wdf = new Intl.DateTimeFormat([], { weekday: 'short', day: 'numeric', month: 'short' });
+  const wdyf = new Intl.DateTimeFormat([], { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  const minuteText = new Map();
+  const fmtTime = (ts) => {
+    const t = Number(ts);
+    if (!isFinite(t)) return '';
+    const mn = Math.floor(t / 60000);
+    let s = minuteText.get(mn);
+    if (s === undefined) {
+      if (minuteText.size > 600) minuteText.clear();
+      s = tf.format(t); minuteText.set(mn, s);
+    }
+    return s;
+  };
+  let dc = { until: 0, t0: 0, y0: 0, year: 0 };
+  const dayBounds = () => {
+    const n = Date.now();
+    if (n >= dc.until || n < dc.t0) {
+      const d = new Date(); d.setHours(0, 0, 0, 0);
+      const t0 = d.getTime(), year = d.getFullYear();
+      const e = new Date(t0); e.setDate(e.getDate() + 1);
+      const y = new Date(t0); y.setDate(y.getDate() - 1);
+      dc = { until: e.getTime(), t0, y0: y.getTime(), year };
+    }
+    return dc;
+  };
+  bubbleTime = function (ts) { return fmtTime(ts); };
+  timeLabel = function (ts) {
+    const t = Number(ts);
+    if (!isFinite(t)) return '';
+    const b = dayBounds();
+    if (t >= b.t0 && t < b.until) return fmtTime(t);
+    if (t >= b.y0 && t < b.t0) return 'Yesterday';
+    return mdf.format(t);
+  };
+  const dayText = new Map();
+  dayLabel = function (ts) {
+    const t = Number(ts);
+    if (!isFinite(t)) return '';
+    const b = dayBounds();
+    if (t >= b.t0 && t < b.until) return 'Today';
+    if (t >= b.y0 && t < b.t0) return 'Yesterday';
+    const d = new Date(t); d.setHours(0, 0, 0, 0);
+    const k = d.getTime() + '|' + b.year;
+    let s = dayText.get(k);
+    if (s === undefined) {
+      if (dayText.size > 400) dayText.clear();
+      s = (d.getFullYear() === b.year ? wdf : wdyf).format(d); dayText.set(k, s);
+    }
+    return s;
+  };
+} catch (e) { console.warn('velo4 time', e); }
+
+/* ---- 9. Long chats stay light: only the newest messages are drawn, older ones load as you scroll up ------------- */
+const V4W = 100;                                     // messages drawn at first (and added each time you reach the top)
+const v4win = {};                                    // chat id -> how many messages (from the newest) are drawn
+const v4len = {};                                    // chat id -> message count at the last draw
+function velo4ResetWin(id) { v4win[id] = V4W; delete v4len[id]; }
+function velo4Win(id) { return v4win[id] || (v4win[id] = V4W); }
+try {
+  threadBodyHTML = function (chat) {
+    const anim = state.impAnim && Date.now() < state.impAnim.until ? state.impAnim.ids : null;
+    const all = chat.messages, total = all.length;
+    let win = velo4Win(chat.id);
+    const prev = v4len[chat.id];
+    if (prev != null && total > prev && win < total && !isNearBottom()) win += total - prev;   // reading older messages: nothing slides away at the top
+    v4len[chat.id] = total;
+    win = Math.min(win, Math.max(V4W, total));
+    v4win[chat.id] = win;
+    const start = Math.max(0, total - win);
+    let lastDay = '', out = '', n = 0, prevFrom = null;
+    const seen = state.renderedIds[chat.id] || (state.renderedIds[chat.id] = new Set());
+    const firstRender = seen.size === 0;
+    if (start > 0) out += '<div class="v4-earlier-row" id="v4EarlierRow"><button type="button" class="v4-earlier" id="v4Earlier">Show earlier messages</button></div>';
+    for (let i = start; i < total; i++) {
+      const m = all[i];
+      if (!m.system && isBlocked(m.from)) continue;
+      const day = new Date(m.ts).toDateString();
+      if (day !== lastDay) { lastDay = day; prevFrom = null; out += '<div class="day-sep">' + dayLabel(m.ts) + '</div>'; }
+      m._i = (anim && anim.has(m.id)) ? n++ : null;
+      m._fresh = !firstRender && !seen.has(m.id) && !m.system;
+      m._first = !m.system && m.from !== prevFrom;
+      prevFrom = m.system ? null : m.from;
+      seen.add(m.id);
+      out += bubbleRowHTML(m);
+    }
+    return out;
+  };
+  function velo4More(by) {
+    const id = state.currentChatId, chat = chats[id], body = byId('threadBody');
+    if (!chat || !body) return false;
+    const total = chat.messages.length, win = velo4Win(id);
+    if (win >= total) return false;
+    const oldStart = total - win, nw = Math.min(total, win + (by || V4W)), newStart = total - nw;
+    const seen = state.renderedIds[id] || (state.renderedIds[id] = new Set());
+    for (let i = newStart; i < oldStart; i++) seen.add(chat.messages[i].id);      // older messages appear quietly, no "new message" animation
+    v4win[id] = nw;
+    const h0 = body.scrollHeight, t0 = body.scrollTop;
+    renderThread();
+    body.scrollTop = t0 + (body.scrollHeight - h0);                                  // keep the same message under your finger
+    return true;
+  }
+  window.velo4Reveal = function (msgId) {
+    const cid = state.currentChatId, c = chats[cid];
+    if (!c) return;
+    const idx = c.messages.findIndex((m) => m.id === msgId);
+    if (idx < 0) return;
+    const total = c.messages.length, win = velo4Win(cid), need = total - idx + 20;
+    if (need <= win) return;
+    const seen = state.renderedIds[cid] || (state.renderedIds[cid] = new Set());
+    for (let i = Math.max(0, total - need); i < total - win; i++) seen.add(c.messages[i].id);
+    v4win[cid] = Math.min(total, need);
+    renderThread();
+  };
+  const oJump = jumpToMessage;
+  jumpToMessage = function (id) { try { window.velo4Reveal(id); } catch (e) { /* ignore */ } return oJump.apply(this, arguments); };
+  const oGoto = gotoSearchMatch;
+  gotoSearchMatch = function () {
+    try { if (csearch.ids.length && csearch.idx >= 0) window.velo4Reveal(csearch.ids[csearch.idx]); } catch (e) { /* ignore */ }
+    return oGoto.apply(this, arguments);
+  };
+  const tb = byId('threadBody');
+  let moreBusy = false;
+  tb.addEventListener('scroll', () => {
+    if (moreBusy || tb.scrollTop > 200) return;
+    const id = state.currentChatId, c = chats[id];
+    if (!c || velo4Win(id) >= c.messages.length) return;
+    moreBusy = true;
+    requestAnimationFrame(() => { try { velo4More(V4W); } catch (e) { console.warn(e); } setTimeout(() => { moreBusy = false; }, 140); });
+  }, { passive: true });
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('#v4Earlier');
+    if (b) { e.preventDefault(); velo4More(V4W); }
+  });
+} catch (e) { console.warn('velo4 window', e); }
+
+/* many snapshots in one frame (messages + ticks + typing) draw the thread once */
+let v4rsForce = false, v4rsT = 0, v4rsR = 0;
+function veloRenderSoon(force) {
+  if (force) v4rsForce = true;
+  if (v4rsT) return;
+  const go = () => {
+    cancelAnimationFrame(v4rsR); clearTimeout(v4rsT); v4rsT = 0; v4rsR = 0;
+    const f = v4rsForce; v4rsForce = false;
+    try { renderThread({ forceScroll: f }); } catch (e) { console.error(e); }
+  };
+  v4rsR = requestAnimationFrame(go);
+  v4rsT = setTimeout(go, 90);
+}
+
+/* ---- 10. Read ticks in one write (was: one slow write, and one full redraw, per unread message) --------------- */
+const v4rBusy = new Set();
+async function velo4StampBatch(chatId, list) {
+  const me = state.me.uid;
+  for (let i = 0; i < list.length; i += 200) {
+    const part = list.slice(i, i + 200);
+    const run = async (extras) => {
+      const b = writeBatch(db);
+      part.forEach((m) => {
+        const ref = doc(db, 'chats', chatId, 'messages', m.id);
+        if (extras) {
+          const f = { status: 'read', ['readBy.' + me]: serverTimestamp() };
+          if (!hasKey(m.deliveredTo, me)) f['deliveredTo.' + me] = serverTimestamp();
+          b.update(ref, f);
+        } else b.update(ref, { status: 'read' });
+      });
+      await b.commit();
+    };
+    try { await run(rcptExtras); }
+    catch (e) {
+      if (e && e.code === 'permission-denied' && rcptExtras) { rcptExtras = false; try { await run(false); continue; } catch (e2) { /* fall through */ } }
+      for (const m of part) { try { await stampRead(chatId, m); } catch (e3) { /* ignore */ } }   // one deleted message must not block the rest
+    }
+  }
+}
+try {
+  markIncomingAsRead = async function (chatId) {
+    const chat = chats[chatId];
+    if (!chat || !state.me) return;
+    const me = state.me.uid;
+    const unread = chat.messages.filter((m) => !m.system && m.from !== me && !m._pw && (m.status !== 'read' || (m.readBy && !hasKey(m.readBy, me))) && !v4rBusy.has(chatId + '/' + m.id));
+    if (unread.length) {
+      unread.forEach((m) => v4rBusy.add(chatId + '/' + m.id));
+      velo4StampBatch(chatId, unread).catch(() => {}).then(() => unread.forEach((m) => v4rBusy.delete(chatId + '/' + m.id)));
+    }
+    if (unreadCount(chat) > 0) {
+      updateDoc(doc(db, 'chats', chatId), { ['unreadBy.' + state.me.uid]: 0 }).catch(() => {});
+      chat.unreadBy = Object.assign({}, chat.unreadBy, { [state.me.uid]: 0 });
+    }
+  };
+} catch (e) { console.warn('velo4 receipts', e); }
+
+/* ---- 11. Typing: only measure the box when the text really needs more (or less) room -------------------------- */
+try {
+  const lastAuto = autosizeComposer;                    // already frame-coalesced by section 3
+  let lastLen = 0;
+  const measured = () => {
+    const el = byId('msgInput');
+    const grew = el.value.length >= lastLen; lastLen = el.value.length;
+    if (grew && el.style.height && el.scrollHeight <= el.clientHeight + 1) return;   // still fits: no layout flip
+    lastAuto();
+  };
+  autosizeComposer = function () { measured(); };
+} catch (e) { console.warn('velo4 composer', e); }
+
+/* ---- 12. Stay signed in -------------------------------------------------------------------------------------------
+   Once you are in, Velo never shows the Welcome / Login screens again (not after a crash, a slow start, a lost
+   connection or a Firebase hiccup) — only after you tap Log out (or delete the account).  The phone keeps:
+     velo:session            {uid}                      "this phone is signed in"
+     velo:me:<uid>           the saved profile          so Velo opens with no network at all
+   native-bridge.js puts class "velo-in" on <html> from the very first paint: velo-native.css hides the login screens.   */
+const V4S = 'velo:session';
+function velo4Uid() {
+  try {
+    const s = JSON.parse(localStorage.getItem(V4S) || 'null');
+    if (s && s.uid) return s.uid;
+    if (localStorage.getItem('velo:warm') === '1') {                         // phones updated from 4.0.x: warm flag + verified flag
+      const ids = [];
+      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf('velo:verified:') === 0 && localStorage.getItem(k) === '1') ids.push(k.slice(14)); }
+      if (ids.length === 1) return ids[0];
+    }
+  } catch (e) { /* ignore */ }
+  return '';
+}
+function velo4HasSession(uid) { const u = velo4Uid(); return !!u && (!uid || u === uid); }
+function velo4SessionSet() {
+  try {
+    const me = state.me;
+    if (!me || !me.uid) return;
+    localStorage.setItem(V4S, JSON.stringify({ uid: me.uid, at: Date.now() }));
+    document.documentElement.classList.add('velo-in');
+    const save = () => {
+      const m = state.me;
+      if (!m || m.uid !== me.uid) return;
+      const drop = (k, v) => (v && typeof v === 'object' && (v.type === 'firestore/timestamp/1.0' || ('seconds' in v && 'nanoseconds' in v))) ? undefined : v;
+      try { localStorage.setItem('velo:me:' + m.uid, JSON.stringify(m, drop)); }
+      catch (e) { try { const c = Object.assign({}, m); delete c.photo; localStorage.setItem('velo:me:' + m.uid, JSON.stringify(c, drop)); } catch (e2) { /* storage full */ } }
+    };
+    save(); setTimeout(save, 4000);
+  } catch (e) { /* ignore */ }
+}
+function velo4SessionClear() {
+  try {
+    const uid = velo4Uid();
+    localStorage.removeItem(V4S);
+    if (uid) localStorage.removeItem('velo:me:' + uid);
+    localStorage.removeItem('velo:warm');
+    document.documentElement.classList.remove('velo-in');
+    velo4Banner(false);
+  } catch (e) { /* ignore */ }
+}
+function velo4Cached() {
+  try { const uid = velo4Uid(); const j = uid && localStorage.getItem('velo:me:' + uid); const p = j ? JSON.parse(j) : null; return p && p.uid ? p : null; } catch (e) { return null; }
+}
+let v4Ghost = false, v4GhostT = 0;
+function velo4Banner(show) {
+  try {
+    let b = byId('veloSessionBanner');
+    if (!show) { if (b) b.remove(); return; }
+    if (b) return;
+    b = document.createElement('button');
+    b.type = 'button'; b.id = 'veloSessionBanner'; b.className = 'v4-session-banner';
+    b.textContent = 'Not connected to your account. Tap to sign in again';
+    b.addEventListener('click', () => {
+      confirmAction('Sign in again?', 'Velo could not reconnect to your account. You can sign in again — your chats stay safe on the server.', async () => {
+        velo4SessionClear();
+        try { await logoutAccount(); } catch (e) { /* ignore */ }
+        showScreen('screen-welcome');
+      }, 'Sign in');
+    });
+    document.body.appendChild(b);
+  } catch (e) { /* ignore */ }
+}
+/* called first when Firebase says "nobody is signed in": returns true when this phone should stay in the app */
+async function velo4KeepSession() {
+  const uid = velo4Uid();
+  if (!uid) return false;
+  if (!authReady) {                                                         // start-up: open the app from the saved copy
+    let me = null;
+    try { const s = await getDocFromCache(doc(db, 'veloUsers', uid)); if (s && s.exists()) me = Object.assign({ uid }, s.data()); } catch (e) { me = null; }
+    if (!me) me = velo4Cached();
+    if (!me) return false;                                                  // nothing saved at all: normal sign-in
+    if (authReady) return true;
+    state.me = me;
+    authReady = true; window.__veloBooted = true;
+    v4Ghost = true;
+    splashLoggedIn();
+    enterApp({ onFirstLoad: () => { try { localStorage.setItem('velo:warm', '1'); } catch (e) { /* ignore */ } hideSplash(); } });
+  }
+  clearTimeout(v4GhostT);
+  v4GhostT = setTimeout(() => { if (velo4Uid() && !auth.currentUser && navigator.onLine !== false) velo4Banner(true); }, 20000);
+  return true;
+}
+/* Firebase found the account again after we opened from the saved copy */
+function velo4AuthBack(user) {
+  clearTimeout(v4GhostT);
+  velo4Banner(false);
+  if (!v4Ghost) return;
+  v4Ghost = false;
+  try {
+    if (!state.me || state.me.uid !== user.uid) return;
+    getDoc(doc(db, 'veloUsers', user.uid)).then((s) => { if (s && s.exists() && state.me && state.me.uid === user.uid) Object.assign(state.me, s.data()); }).catch(() => {});
+    startBanWatch(); ensureUserFields().catch(() => {});
+    attachChatsListener(); attachCallsListener(); startPresence();
+    if (state.currentChatId && chats[state.currentChatId]) { attachMessagesListener(state.currentChatId); attachTypingListener(state.currentChatId); }
+    pushLogin();
+  } catch (e) { console.warn('velo4 auth back', e); }
+}
+/* Firebase normally answers within a moment. If it has not after 5 seconds, a signed-in phone opens from its saved copy anyway
+   (instead of waiting in front of an empty screen); when Firebase answers later, velo4AuthBack() reconnects. */
+setTimeout(() => { try { if (!authReady && velo4Uid()) velo4KeepSession(); } catch (e) { /* ignore */ } }, 5000);
+/* ---- 13. Ask the phone to keep Velo's saved chats (so Android does not tidy them away when it is short of space) ---- */
+try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* ignore */ }

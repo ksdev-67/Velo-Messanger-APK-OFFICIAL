@@ -32,7 +32,7 @@
     var els = document.querySelectorAll('.about-ver');
     for (var i = 0; i < els.length; i++) els[i].textContent = 'Version ' + v;
     var sub = document.getElementById('vuRowSub');
-    if (sub) sub.textContent = !st ? 'Version ' + v : st.state === 'applying' ? 'Updating to version ' + st.applyVer + '...' : st.heldVer && st.heldAt ? 'Version ' + st.heldVer + ' starts ' + fmtAt(st.heldAt) : st.canNow ? 'Version ' + st.nowVer + ' is ready' : 'Version ' + v + ' - you have the latest version';
+    if (sub) sub.textContent = !st ? 'Version ' + v : st.state === 'applying' ? 'Updating to version ' + st.applyVer + '...' : st.canNow && !st.heldVer ? 'Version ' + st.nowVer + ' is ready' : 'Version ' + v + ' - you have the latest version';
   }
 
   // ---- 2. tiny Markdown: # headings, - lists, **bold**, `code`
@@ -94,7 +94,7 @@
     el.innerHTML = icon + '<span class="tx">' + esc(text) + '</span>' + (right ? '<small>' + esc(right) + '</small>' : '');
   }
   function listFrom(st) {
-    var list = ((st && st.releases) || []).filter(function (r) { return !st.apk || cmp(r.v, st.apk) > 0; }).map(function (r) { return { version: r.v, notes: r.notes || '', date: r.date || '', files: r.files || [], at: r.at || 0, needs: r.needs || '' }; });
+    var list = ((st && st.releases) || []).filter(function (r) { return !st.apk || cmp(r.v, st.apk) > 0; }).filter(function (r) { return !(st && st.heldVer && r.v === st.heldVer) && !(r.at && r.at > Date.now()); }).map(function (r) { return { version: r.v, notes: r.notes || '', date: r.date || '', files: r.files || [], at: r.at || 0, needs: r.needs || '' }; });
     var seen = {};
     list.forEach(function (x) { seen[x.version] = 1; });
     if (st && st.apk && pv(st.apk) && !seen[st.apk]) list.push({ version: st.apk, local: true, notes: '', date: '', files: [], at: 0, needs: '' });   // the version that came with the app is always on the line
@@ -112,10 +112,10 @@
     } else if (s.state === 'saving') {
       html = '<div class="vu-act"><div class="vu-act-t">Saving the update files... ' + (s.progress || 0) + '%</div><div class="vu-bar"><i style="width:' + Math.max(3, s.progress || 0) + '%"></i></div></div>';
     } else if (s.heldVer && s.state === 'scheduled') {
-      html = '<div class="vu-act ok"><div class="vu-act-t">Version ' + esc(s.heldVer) + ' is saved</div><div class="vu-act-s">' + (s.heldAt ? 'It starts ' + esc(fmtAt(s.heldAt)) + '. Velo shows a notification first, then updates 14 seconds later.' : 'Its start time could not be read, so it waits.') + '</div>' +
-        (s.canNow ? '<button type="button" class="vu-btn" id="vuApply">Update now</button>' : '') + '</div>';
+      // an upcoming update stays invisible: Velo saves its files quietly, and when its time comes it shows a notification and updates by itself
+      html = s.last ? '<div class="vu-act ok"><div class="vu-act-t">You have the latest version (' + esc(s.version || s.apk) + ')</div></div>' : '';
     } else if (s.canNow) {
-      html = '<div class="vu-act ok"><div class="vu-act-t">Version ' + esc(s.nowVer) + ' is ready</div><div class="vu-act-s">Velo updates by itself in a moment.</div><button type="button" class="vu-btn" id="vuApply">Update now</button></div>';
+      html = '<div class="vu-act ok"><div class="vu-act-t">Version ' + esc(s.nowVer) + ' is ready</div><div class="vu-act-s">Velo updates by itself in a moment.</div></div>';
     } else if (s.state === 'needsapk') {
       html = '<div class="vu-act"><div class="vu-act-t">Version ' + esc(s.blockedVer) + ' needs a newer Velo app</div><div class="vu-act-s">It needs app version ' + esc(s.blockedNeeds) + ' or newer, which has to be installed once by hand.</div></div>';
     } else if (s.state === 'idle' && s.last) {
@@ -160,7 +160,6 @@
     if (!x.local) pills += '<span class="vu-pill live">Released &#10003;</span>';
     if (s && v === (s.version || s.apk)) pills += '<span class="vu-pill me">In use</span>';
     else if (s && s.state === 'applying' && v === s.applyVer) pills += '<span class="vu-pill wait">Updating</span>';
-    else if (s && s.heldVer === v) pills += '<span class="vu-pill wait">Scheduled</span>';
     else if (s && s.nowVer === v) pills += '<span class="vu-pill wait">Ready</span>';
     var rows = '<div class="vu-row"><span>Version <b>' + esc(v) + '</b></span>' + pills + '</div>';
     var meta = [];
